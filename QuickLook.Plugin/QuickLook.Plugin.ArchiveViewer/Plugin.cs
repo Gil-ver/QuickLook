@@ -43,6 +43,7 @@ public sealed partial class Plugin : IViewer, IMoreMenu
         ".cbz",     // Comic book archive based on ZIP format
         ".crx",     // Chrome extension package (used for Chrome browser add-ons)
         ".gz",      // gzip compressed file (commonly used with tar, e.g. .tar.gz)
+        ".iso",     // ISO 9660 / UDF disc image (directory listing only)
         ".jar",     // Java archive (used for Java applications; ZIP-based)
         ".lz",      // lzip compressed file (uses LZMA compression)
         ".nupkg",   // NuGet package (for distributing .NET libraries; ZIP-based)

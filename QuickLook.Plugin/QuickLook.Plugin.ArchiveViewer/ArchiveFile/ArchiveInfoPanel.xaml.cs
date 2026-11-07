@@ -15,6 +15,9 @@
 // You should have received a copy of the GNU General Public License
 // along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
+using DiscUtils;
+using DiscUtils.Iso9660;
+using DiscUtils.Udf;
 using PureSharpCompress.Archives;
 using PureSharpCompress.Common;
 using PureSharpCompress.Readers;
@@ -123,8 +126,8 @@ public partial class ArchiveInfoPanel : UserControl, IDisposable, INotifyPropert
                 fileListView.SetDataContext(_fileEntries[string.Empty].Children.Keys);
                 archiveCount.Content =
                     $"{_type} archive{t}";
-                archiveSizeC.Content =
-                    $"Compressed size {((long)_totalZippedSize).ToPrettySize(2)}";
+                var sizeLabel = _type is "ISO" or "UDF" ? "Image size" : "Compressed size";
+                archiveSizeC.Content = $"{sizeLabel} {((long)_totalZippedSize).ToPrettySize(2)}";
                 archiveSizeU.Content = $"Uncompressed size {((long)sizeU).ToPrettySize(2)}";
             });
 
@@ -134,6 +137,12 @@ public partial class ArchiveInfoPanel : UserControl, IDisposable, INotifyPropert
 
     private void LoadItemsFromArchive(string path)
     {
+        if (path.EndsWith(".iso", StringComparison.OrdinalIgnoreCase))
+        {
+            LoadItemsFromIso(path);
+            return;
+        }
+
         using var fileStream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
 
         // ReaderFactory is slow... so limit its usage
@@ -171,10 +180,15 @@ public partial class ArchiveInfoPanel : UserControl, IDisposable, INotifyPropert
 
     private void ProcessByLevel(IEntry entry)
     {
-        var pf = GetPathFragments(entry.Key);
+        ProcessByLevel(entry.Key, entry.IsDirectory, (ulong)entry.Size, entry.LastModifiedTime, entry.IsEncrypted);
+    }
+
+    private void ProcessByLevel(string key, bool isDirectory, ulong size, DateTime? modified, bool encrypted = false)
+    {
+        var pf = GetPathFragments(key);
 
         // process folders. When entry is a directory, all fragments are folders.
-        pf.Take(entry.IsDirectory ? pf.Length : pf.Length - 1)
+        pf.Take(isDirectory ? pf.Length : pf.Length - 1)
             .ForEach(f =>
             {
                 // skip if current dir is already added
@@ -189,19 +203,71 @@ public partial class ArchiveInfoPanel : UserControl, IDisposable, INotifyPropert
             });
 
         // add the last path fragments, which is a file
-        if (!entry.IsDirectory)
+        if (!isDirectory)
         {
             var file = pf.Last();
 
             _fileEntries.TryGetValue(GetDirectoryName(file), out var parent);
 
-            _fileEntries.Add(file, new ArchiveFileEntry(Path.GetFileName(entry.Key), false, parent)
+            _fileEntries.Add(file, new ArchiveFileEntry(Path.GetFileName(key), false, parent)
             {
-                Encrypted = entry.IsEncrypted,
-                Size = (ulong)entry.Size,
-                ModifiedDate = entry.LastModifiedTime ?? new DateTime()
+                Encrypted = encrypted,
+                Size = size,
+                ModifiedDate = modified ?? new DateTime()
             });
         }
+    }
+
+    private void LoadItemsFromIso(string path)
+    {
+        using var fileStream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+
+        DiscFileSystem fileSystem;
+        try
+        {
+            fileSystem = new CDReader(fileStream, true, true);
+            _type = "ISO";
+        }
+        catch
+        {
+            fileStream.Position = 0;
+            fileSystem = new UdfReader(fileStream);
+            _type = "UDF";
+        }
+
+        using (fileSystem)
+        {
+            LoadIsoDirectory(fileSystem, string.Empty);
+        }
+    }
+
+    private void LoadIsoDirectory(DiscFileSystem fileSystem, string directory)
+    {
+        if (_disposed)
+            return;
+
+        foreach (var subDirectory in fileSystem.GetDirectories(directory))
+        {
+            if (_disposed)
+                return;
+
+            ProcessByLevel(NormalizeIsoPath(subDirectory), true, 0, null);
+            LoadIsoDirectory(fileSystem, subDirectory);
+        }
+
+        foreach (var file in fileSystem.GetFiles(directory))
+        {
+            if (_disposed)
+                return;
+
+            var info = fileSystem.GetFileInfo(file);
+            ProcessByLevel(NormalizeIsoPath(file), false, (ulong)info.Length, info.LastWriteTime);
+        }
+    }
+
+    private static string NormalizeIsoPath(string path)
+    {
+        return path.TrimStart('\\', '/').Replace('/', '\\');
     }
 
     private string GetDirectoryName(string path)

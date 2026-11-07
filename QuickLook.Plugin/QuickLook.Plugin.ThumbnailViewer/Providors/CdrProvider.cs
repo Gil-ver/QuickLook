@@ -16,12 +16,11 @@
 // along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
 using PureSharpCompress.Archives.Zip;
-using PureSharpCompress.Common;
-using PureSharpCompress.Readers;
 using QuickLook.Common.Helpers;
 using System;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 
 namespace QuickLook.Plugin.ThumbnailViewer.Providors;
 
@@ -32,18 +31,21 @@ internal class CdrProvider : AbstractProvidor
         try
         {
             using ZipArchive archive = ZipArchive.Open(path, new());
-            using IReader reader = archive.ExtractAllEntries();
 
-            while (reader.MoveToNextEntry())
-            {
-                if (reader.Entry.Key!.Equals("previews/thumbnail.png", StringComparison.OrdinalIgnoreCase))
-                {
-                    MemoryStream ms = new();
-                    using EntryStream stream = reader.OpenEntryStream();
-                    stream.CopyTo(ms);
-                    return ms;
-                }
-            }
+            var entry = archive.Entries.FirstOrDefault(e =>
+                            string.Equals(e.Key, "previews/thumbnail.png", StringComparison.OrdinalIgnoreCase))
+                        ?? archive.Entries.FirstOrDefault(e =>
+                            string.Equals(e.Key, "previews/page1.png", StringComparison.OrdinalIgnoreCase));
+
+            if (entry is null)
+                return null;
+
+            var ms = new MemoryStream();
+            using (var stream = entry.OpenEntryStream())
+                stream.CopyTo(ms);
+
+            ms.Position = 0;
+            return ms;
         }
         catch (Exception ex)
         {

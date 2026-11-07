@@ -31,6 +31,7 @@ public sealed class Plugin : IViewer
 {
     private static readonly HashSet<string> WellKnownExtensions = new(
     [
+        ".blend", // Blender (embedded preview)
         ".cdr", // CorelDraw
         ".fig", // Figma
         ".kra", // Krita
@@ -51,7 +52,13 @@ public sealed class Plugin : IViewer
 
     public bool CanHandle(string path)
     {
-        return !Directory.Exists(path) && WellKnownExtensions.Any(ext => path.EndsWith(ext, StringComparison.OrdinalIgnoreCase));
+        if (Directory.Exists(path))
+            return false;
+
+        if (path.EndsWith(".blend", StringComparison.OrdinalIgnoreCase))
+            return Providors.BlendProvider.HasPreview(path);
+
+        return WellKnownExtensions.Any(ext => path.EndsWith(ext, StringComparison.OrdinalIgnoreCase));
     }
 
     public void Prepare(string path, ContextObject context)
@@ -73,7 +80,11 @@ public sealed class Plugin : IViewer
         {
             using Stream imageData = Handler.ViewImage(path);
 
-            if (imageData is null) return;
+            if (imageData is null)
+            {
+                context.IsBusy = false;
+                return;
+            }
 
             BitmapImage bitmap = imageData.ReadAsBitmapImage();
 

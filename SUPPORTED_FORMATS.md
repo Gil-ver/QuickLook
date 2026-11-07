@@ -208,6 +208,15 @@ Update not completed yet...
 - `.drawio`, `.dio` (draw.io)
 - `.clip` (Clip Studio Paint)
 
+### 3D model files
+- `.obj` (Wavefront OBJ)
+- `.stl` (Stereolithography)
+- `.fbx` (Autodesk FBX, static geometry preview)
+- `.glb`, `.gltf` (glTF 2.0)
+- `.ply` (Polygon File Format)
+
+3D models can be rotated, panned, and zoomed. Textures and skeletal animation are not currently rendered.
+
 ### PDF files
 - `.pdf` (Portable Document Format)
 
@@ -217,6 +226,7 @@ Update not completed yet...
 - `.cb7`, `.cbr`, `.cbt`, `.cbz` (Comic book archive)
 - `.crx` (Chrome extension)
 - `.gz` (Gzip archive)
+- `.iso` (ISO 9660/Joliet or UDF disc image, directory listing only)
 - `.jar` (Java archive)
 - `.lz` (Lzip archive)
 - `.nupkg`, `.snupkg` (NuGet package)
@@ -291,7 +301,8 @@ Update not completed yet...
 - `.msg` (Outlook message)
 
 ### Thumbnail/Design files
-- `.cdr` (CorelDRAW project file)
+- `.cdr` (CorelDRAW embedded thumbnail preview)
+- `.blend` (Blender embedded preview thumbnail; no scene rendering)
 - `.fig` (Figma project file)
 - `.kra` (Krita project file)
 - `.pdn` (Paint.NET project file)
