@@ -51,6 +51,17 @@ public sealed class PluginManager
 
     internal IViewer FindMatch(string path)
     {
+        var type = FindMatchType(path);
+
+        return (type ?? DefaultPlugin.GetType()).CreateInstance<IViewer>();
+    }
+
+    /// <summary>
+    /// Probes the loaded plugins without creating a new plugin instance. This can run on a
+    /// background thread so a slow <see cref="IViewer.CanHandle"/> cannot block the UI.
+    /// </summary>
+    internal Type FindMatchType(string path)
+    {
         if (string.IsNullOrEmpty(path))
             return null;
 
@@ -76,7 +87,7 @@ public sealed class PluginManager
                 return can;
             });
 
-        return (matched ?? DefaultPlugin).GetType().CreateInstance<IViewer>();
+        return (matched ?? DefaultPlugin).GetType();
     }
 
     private void LoadPlugins(string folder)

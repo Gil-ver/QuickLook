@@ -15,6 +15,7 @@
 // You should have received a copy of the GNU General Public License
 // along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
+using QuickLook.Common.ExtensionMethods;
 using QuickLook.Common.Helpers;
 using QuickLook.Common.Plugin;
 using QuickLook.Helpers;
@@ -22,6 +23,8 @@ using System;
 using System.Diagnostics;
 using System.IO;
 using System.Runtime.ExceptionServices;
+using System.Threading;
+using System.Threading.Tasks;
 
 namespace QuickLook;
 
@@ -31,6 +34,7 @@ public class ViewWindowManager : IDisposable
 
     private string _invokedPath = string.Empty;
     private ViewerWindow _viewerWindow;
+    private int _previewRequestId;
 
     internal ViewWindowManager()
     {
@@ -46,6 +50,8 @@ public class ViewWindowManager : IDisposable
     {
         if (!_viewerWindow.IsVisible)
             return;
+
+        Interlocked.Increment(ref _previewRequestId);
 
         // if the current focus is in Desktop or explorer windows, just close the preview window and leave the task to System.
         var focus = NativeMethods.QuickLook.GetFocusedWindowType();
@@ -68,6 +74,8 @@ public class ViewWindowManager : IDisposable
     {
         if (!_viewerWindow.IsVisible)
             return;
+
+        Interlocked.Increment(ref _previewRequestId);
 
         StopFocusMonitor();
         _viewerWindow.Close();
@@ -99,6 +107,8 @@ public class ViewWindowManager : IDisposable
 
     internal void ForgetCurrentWindow()
     {
+        Interlocked.Increment(ref _previewRequestId);
+
         StopFocusMonitor();
 
         _viewerWindow.Pinned = true;
@@ -164,9 +174,44 @@ public class ViewWindowManager : IDisposable
 
         RunFocusMonitor();
 
-        var matchedPlugin = PluginManager.GetInstance().FindMatch(path);
+        var requestId = Interlocked.Increment(ref _previewRequestId);
 
-        BeginShowNewWindow(path, matchedPlugin);
+        // Stop the previous preview's background work (file reads, decodes, folder counting...)
+        // before matching the new path, so it doesn't keep competing with the next preview.
+        var watch = Stopwatch.StartNew();
+        _viewerWindow.UnloadPlugin();
+        var unloadMs = watch.ElapsedMilliseconds;
+
+        KeyboardLog.WriteIfSlow("unload", unloadMs);
+
+        _ = MatchAndShowAsync(requestId, path, isDirectory);
+    }
+
+    private async Task MatchAndShowAsync(int requestId, string path, bool isDirectory)
+    {
+        try
+        {
+            var watch = Stopwatch.StartNew();
+            // Plugin probing can read file headers (or ask MediaInfo); keep it off the UI thread.
+            var pluginType = await Task.Run(() => PluginManager.GetInstance().FindMatchType(path));
+            watch.Stop();
+
+            // A newer selection arrived while probing; discard this result.
+            if (requestId != Volatile.Read(ref _previewRequestId))
+                return;
+
+            var fileType = isDirectory ? "<dir>" : Path.GetExtension(path);
+            KeyboardLog.WriteIfSlow($"match ({fileType} -> {pluginType.Namespace})", watch.ElapsedMilliseconds);
+
+            // Instantiate on the UI thread to keep plugin instances on the dispatcher thread.
+            var matchedPlugin = pluginType.CreateInstance<IViewer>();
+            BeginShowNewWindow(path, matchedPlugin);
+        }
+        catch (Exception e)
+        {
+            Debug.WriteLine(e);
+            ProcessHelper.WriteLog(e.ToString());
+        }
     }
 
     public void InvokePluginPreview(string plugin, string path = null)
@@ -184,6 +229,8 @@ public class ViewWindowManager : IDisposable
         // Check extension filtering before proceeding (skip for directories)
         if (!isDirectory && !ExtensionFilterHelper.IsExtensionAllowed(path))
             return;
+
+        Interlocked.Increment(ref _previewRequestId);
 
         RunFocusMonitor();
 
@@ -203,9 +250,12 @@ public class ViewWindowManager : IDisposable
         if (!_viewerWindow.IsVisible || string.IsNullOrEmpty(_invokedPath))
             return;
 
-        var matchedPlugin = PluginManager.GetInstance().FindMatch(_invokedPath);
+        var path = _invokedPath;
+        var requestId = Interlocked.Increment(ref _previewRequestId);
 
-        BeginShowNewWindow(_invokedPath, matchedPlugin);
+        _viewerWindow.UnloadPlugin();
+
+        _ = MatchAndShowAsync(requestId, path, Directory.Exists(path));
     }
 
     public void ToggleFullscreen()
@@ -255,6 +305,7 @@ public class ViewWindowManager : IDisposable
             // which sets Pinned=true AND replaces _viewerWindow with a new instance.
             if (w.Pinned && _viewerWindow != w)
                 return;
+            Interlocked.Increment(ref _previewRequestId);
             StopFocusMonitor();
             InitNewViewerWindow();
         };
