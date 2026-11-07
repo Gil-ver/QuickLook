@@ -19,6 +19,7 @@ using QuickLook.Common.Plugin;
 using QuickLook.MediaInfo;
 using QuickLook.MediaInfo.Core;
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Reflection;
@@ -28,7 +29,22 @@ namespace QuickLook.Plugin.VideoViewer;
 
 public sealed class Plugin : IViewer
 {
+    // Probing every file with MediaInfo blocks the UI while matching plugins.
+    // Only known media extensions are probed; other files fall through quickly.
+    private static readonly HashSet<string> MediaExtensions = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ".3g2", ".3gp", ".aac", ".ac3", ".aif", ".aiff", ".alac", ".amr", ".ape", ".asf", ".au",
+        ".avi", ".bik", ".cda", ".dff", ".divx", ".drc", ".dsf", ".dts", ".dv", ".dvr-ms", ".eac3",
+        ".f4v", ".flac", ".flv", ".gifv", ".m1v", ".m2p", ".m2t", ".m2ts", ".m2v", ".m3u", ".m3u8",
+        ".m4a", ".m4b", ".m4v", ".mid", ".midi", ".mk3d", ".mka", ".mkv", ".mov", ".mp2", ".mp2v",
+        ".mp3", ".mp4", ".mp4v", ".mpc", ".mpe", ".mpeg", ".mpg", ".mpv", ".mts", ".mxf", ".oga",
+        ".ogg", ".ogm", ".ogv", ".opus", ".qt", ".ra", ".rm", ".rmvb", ".spx", ".tak", ".ts",
+        ".tta", ".vob", ".viv", ".wav", ".webm", ".wma", ".wmv", ".wtv", ".wv", ".xvid", ".yuv",
+    };
+
     private static readonly MediaInfoNative _mediaInfo;
+
+    private static readonly object MediaInfoLock = new();
 
     private ViewerPanel _vp;
 
@@ -53,9 +69,16 @@ public sealed class Plugin : IViewer
 
     public bool CanHandle(string path)
     {
-        if (!Directory.Exists(path))
+        if (Directory.Exists(path))
+            return false;
+
+        var extension = Path.GetExtension(path);
+        if (!MediaExtensions.Contains(extension) && !LooksLikeMediaHeader(path))
+            return false;
+
+        try
         {
-            try
+            lock (MediaInfoLock)
             {
                 _mediaInfo.Open(path);
                 string videoCodec = _mediaInfo.Get(StreamKind.Video, 0, "Format");
@@ -75,10 +98,62 @@ public sealed class Plugin : IViewer
                     return true;
                 }
             }
-            catch
+        }
+        catch
+        {
+            // return false;
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// Cheap signature sniff for media files without a known extension. The full MediaInfo
+    /// probe is left to the extension-based path.
+    /// </summary>
+    private static bool LooksLikeMediaHeader(string path)
+    {
+        try
+        {
+            var buffer = new byte[16];
+            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read,
+                FileShare.ReadWrite | FileShare.Delete);
+            var read = stream.Read(buffer, 0, buffer.Length);
+            if (read < 4)
+                return false;
+
+            bool Match(int offset, params byte[] signature)
             {
-                // return false;
+                if (offset + signature.Length > read)
+                    return false;
+                for (var i = 0; i < signature.Length; i++)
+                    if (buffer[offset + i] != signature[i])
+                        return false;
+                return true;
             }
+
+            // ISO base media (MP4/MOV/3GP/M4V)
+            if (Match(4, (byte)'f', (byte)'t', (byte)'y', (byte)'p'))
+                return true;
+
+            // RIFF containers (AVI/WAVE)
+            if (Match(0, (byte)'R', (byte)'I', (byte)'F', (byte)'F'))
+                return true;
+
+            if (Match(0, (byte)'O', (byte)'g', (byte)'g', (byte)'S') ||   // Ogg
+                Match(0, 0x1A, 0x45, 0xDF, 0xA3) ||                       // Matroska/WebM
+                Match(0, (byte)'F', (byte)'L', (byte)'V') ||              // FLV
+                Match(0, (byte)'f', (byte)'L', (byte)'a', (byte)'C') ||   // FLAC
+                Match(0, (byte)'F', (byte)'O', (byte)'R', (byte)'M') ||   // AIFF
+                Match(0, 0x30, 0x26, 0xB2, 0x75) ||                       // ASF/WMV/WMA
+                Match(0, (byte)'I', (byte)'D', (byte)'3') ||              // MP3 with ID3
+                Match(0, 0x47) ||                                         // MPEG-TS
+                Match(0, 0x00, 0x00, 0x01))                               // MPEG-PS
+                return true;
+        }
+        catch
+        {
+            // Unreadable file; let the remaining plugins decide.
         }
 
         return false;
@@ -89,14 +164,22 @@ public sealed class Plugin : IViewer
     /// </summary>
     public void Prepare(string path, ContextObject context)
     {
-        string videoCodec = _mediaInfo.Get(StreamKind.Video, 0, "Format");
+        string videoCodec;
+        int width;
+        int height;
+        double rotation;
+
+        lock (MediaInfoLock)
+        {
+            videoCodec = _mediaInfo.Get(StreamKind.Video, 0, "Format");
+            int.TryParse(_mediaInfo.Get(StreamKind.Video, 0, "Width"), out width);
+            int.TryParse(_mediaInfo.Get(StreamKind.Video, 0, "Height"), out height);
+            // Parse "90.000" as 90 in every culture, avoiding 90000 (de-DE) or 0 (ru-RU).
+            double.TryParse(_mediaInfo.Get(StreamKind.Video, 0, "Rotation"), NumberStyles.Float, CultureInfo.InvariantCulture, out rotation);
+        }
+
         if (!string.IsNullOrWhiteSpace(videoCodec)) // video
         {
-            int.TryParse(_mediaInfo.Get(StreamKind.Video, 0, "Width"), out var width);
-            int.TryParse(_mediaInfo.Get(StreamKind.Video, 0, "Height"), out var height);
-            // Parse "90.000" as 90 in every culture, avoiding 90000 (de-DE) or 0 (ru-RU).
-            double.TryParse(_mediaInfo.Get(StreamKind.Video, 0, "Rotation"), NumberStyles.Float, CultureInfo.InvariantCulture, out var rotation);
-
             var windowSize = new Size
             {
                 Width = Math.Max(100, width == 0 ? 1366 : width),

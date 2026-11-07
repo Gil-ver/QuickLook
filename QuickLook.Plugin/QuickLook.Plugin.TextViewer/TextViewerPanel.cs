@@ -381,6 +381,9 @@ public partial class TextViewerPanel : TextEditor, IDisposable
 
             Dispatcher.BeginInvoke(() =>
             {
+                if (_disposed)
+                    return;
+
                 var extension = Path.GetExtension(path);
                 var highlighting = HighlightingThemeManager.GetHighlightingByExtensionOrDetector(path, extension, text);
 
