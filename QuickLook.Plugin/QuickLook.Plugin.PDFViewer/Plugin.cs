@@ -22,7 +22,10 @@ using System;
 using System.IO;
 using System.Reflection;
 using System.Runtime.ExceptionServices;
+using System.Threading;
+using System.Threading.Tasks;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Threading;
 
 namespace QuickLook.Plugin.PDFViewer;
@@ -33,6 +36,17 @@ public sealed class Plugin : IViewer
     private string _path;
     private PdfViewerControl _pdfControl;
     private PasswordControl _passwordControl;
+    private CancellationTokenSource _loadCts;
+    private Task<LoadResult> _loadTask;
+
+    private sealed class LoadResult
+    {
+        public PdfDocumentWrapper Document { get; set; }
+        public Size DesiredSize { get; set; }
+    }
+
+    /// <summary>How long Prepare() waits for the document to get the exact window size.</summary>
+    private const int PrepareWaitMilliseconds = 200;
 
     public int Priority => -1;
 
@@ -62,14 +76,37 @@ public sealed class Plugin : IViewer
         _context = context;
         _path = path;
 
+        // Load on a background thread: a large PDF takes seconds to read, and blocking the UI
+        // thread here would also block switching to the next file until it finishes.
+        _loadCts = new CancellationTokenSource();
+        var token = _loadCts.Token;
+        _loadTask = Task.Run(() =>
+        {
+            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+            var document = new PdfDocumentWrapper(stream, null, token);
+            return new LoadResult
+            {
+                Document = document,
+                // Reading page sizes may parse lazy page objects; keep it off the UI thread too.
+                DesiredSize = PdfViewerControl.GetDesiredControlSize(document.PdfDocument),
+            };
+        }, token);
+
         try
         {
-            var desiredSize = PdfViewerControl.GetDesiredControlSizeByFirstPage(path);
-            context.SetPreferredSizeFit(desiredSize, 0.9);
+            // Typical documents are ready within this wait, so the window still gets the page size.
+            if (_loadTask.Wait(PrepareWaitMilliseconds))
+            {
+                context.SetPreferredSizeFit(_loadTask.Result.DesiredSize, 0.9);
+                return;
+            }
+
+            // Still loading: assume an A4 portrait page
+            context.SetPreferredSizeFit(new Size(595 * 3, 842 * 3), 0.9);
         }
-        catch (PdfException ex) when (ex.Message == "Password required or incorrect password")
+        catch (AggregateException)
         {
-            // Fallback to a size to request the password
+            // Fallback to a size to request the password, or to show the error (handled in View)
             context.PreferredSize = new Size { Width = 800, Height = 600 };
         }
     }
@@ -79,84 +116,152 @@ public sealed class Plugin : IViewer
         _pdfControl = new PdfViewerControl();
         context.ViewerContent = _pdfControl;
 
-        Exception exception = null;
+        var control = _pdfControl;
+        var loadTask = _loadTask;
 
-        _ = _pdfControl.Dispatcher.BeginInvoke(() =>
+        if (loadTask.IsCompleted && loadTask.IsFaulted)
         {
-            try
-            {
-                _pdfControl.LoadPdf(path);
+            // Let QuickLook fall back to another viewer for real load errors; password
+            // prompts are handled by OnDocumentLoaded.
+            var error = loadTask.Exception?.GetBaseException();
+            if (error is not PdfException pdfException
+                || pdfException.Message != "Password required or incorrect password")
+                ExceptionDispatchInfo.Capture(error).Throw();
+        }
 
-                context.Title = $"1 / {_pdfControl.TotalPages}: {Path.GetFileName(path)}";
-
-                _pdfControl.CurrentPageChanged += UpdateWindowCaption;
-                context.IsBusy = false;
-            }
-            catch (PdfException ex) when (ex.Message == "Password required or incorrect password")
+        if (loadTask.IsCompleted)
+        {
+            _ = control.Dispatcher.BeginInvoke(() =>
             {
-                // Fallback to request a password
-                _passwordControl = new PasswordControl();
-                _passwordControl.PasswordRequested += (string password) =>
+                if (_pdfControl != control)
+                    return;
+
+                var exception = OnDocumentLoaded(loadTask, control, path, context);
+                ShowLoadError(exception, path, context);
+            }, DispatcherPriority.Loaded);
+            return;
+        }
+
+        loadTask.ContinueWith(_ => control.Dispatcher.BeginInvoke(() =>
+        {
+            // Superseded by another file meanwhile: Cleanup() releases the document
+            if (_pdfControl != control)
+                return;
+
+            var exception = OnDocumentLoaded(loadTask, control, path, context);
+            ShowLoadError(exception, path, context);
+        }, DispatcherPriority.Loaded), TaskScheduler.Default);
+    }
+
+    private static void ShowLoadError(Exception exception, string path, ContextObject context)
+    {
+        if (exception == null)
+            return;
+
+        context.ViewerContent = new TextBlock
+        {
+            Text = exception.Message,
+            TextWrapping = TextWrapping.Wrap,
+            Margin = new Thickness(24),
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        context.Title = Path.GetFileName(path);
+        context.IsBusy = false;
+    }
+
+    /// <summary>
+    /// Shows the loaded document, or the password prompt. Returns any other load error.
+    /// </summary>
+    private Exception OnDocumentLoaded(Task<LoadResult> loadTask, PdfViewerControl control, string path, ContextObject context)
+    {
+        try
+        {
+            control.LoadPdf(loadTask.GetAwaiter().GetResult().Document);
+
+            context.Title = $"1 / {control.TotalPages}: {Path.GetFileName(path)}";
+
+            control.CurrentPageChanged += UpdateWindowCaption;
+            context.IsBusy = false;
+        }
+        catch (PdfException ex) when (ex.Message == "Password required or incorrect password")
+        {
+            // Fallback to request a password
+            _passwordControl = new PasswordControl();
+            _passwordControl.PasswordRequested += (string password) =>
+            {
+                try
                 {
-                    try
-                    {
-                        var desiredSize = PdfViewerControl.GetDesiredControlSizeByFirstPage(path, password);
-                        context.SetPreferredSizeFit(desiredSize, 0.9); // Actually it is no longer effective here
-                        context.ViewerContent = _pdfControl;
+                    var desiredSize = PdfViewerControl.GetDesiredControlSizeByFirstPage(path, password);
+                    context.SetPreferredSizeFit(desiredSize, 0.9); // Actually it is no longer effective here
+                    context.ViewerContent = _pdfControl;
 
-                        // Call the viewer window private method using reflection
-                        // QuickLook.ViewerWindow.ResizeAndCentreExistingWindow
-                        if (Window.GetWindow(_pdfControl) is Window window)
+                    // Call the viewer window private method using reflection
+                    // QuickLook.ViewerWindow.ResizeAndCentreExistingWindow
+                    if (Window.GetWindow(_pdfControl) is Window window)
+                    {
+                        var ResizeAndCentreExistingWindow = window.GetType().GetMethod("ResizeAndCentreExistingWindow",
+                            BindingFlags.NonPublic | BindingFlags.Instance);
+
+                        if (ResizeAndCentreExistingWindow != null)
                         {
-                            var ResizeAndCentreExistingWindow = window.GetType().GetMethod("ResizeAndCentreExistingWindow",
-                                BindingFlags.NonPublic | BindingFlags.Instance);
+                            var newRect = (Rect)ResizeAndCentreExistingWindow.Invoke(window, [context.PreferredSize]);
 
-                            if (ResizeAndCentreExistingWindow != null)
-                            {
-                                var newRect = (Rect)ResizeAndCentreExistingWindow.Invoke(window, [context.PreferredSize]);
-
-                                window.MoveWindow(newRect.Left, newRect.Top, newRect.Width, newRect.Height);
-                            }
+                            window.MoveWindow(newRect.Left, newRect.Top, newRect.Width, newRect.Height);
                         }
-
-                        context.IsBusy = true;
-                        _pdfControl.LoadPdf(path, password);
-
-                        context.Title = $"1 / {_pdfControl.TotalPages}: {Path.GetFileName(path)}";
-
-                        _pdfControl.CurrentPageChanged += UpdateWindowCaption;
-                        context.IsBusy = false;
-                    }
-                    catch (PdfException ex) when (ex.Message == "Password required or incorrect password")
-                    {
-                        // This password is not accepted
-                        return false;
                     }
 
-                    // This password is accepted
-                    return true;
-                };
+                    context.IsBusy = true;
+                    _pdfControl.LoadPdf(path, password);
 
-                context.ViewerContent = _passwordControl;
-                context.Title = $"[PASSWORD PROTECTED] {Path.GetFileName(path)}";
-                context.IsBusy = false;
-            }
-            catch (Exception ex)
-            {
-                exception = ex;
-            }
-        }, DispatcherPriority.Loaded).Wait();
+                    context.Title = $"1 / {_pdfControl.TotalPages}: {Path.GetFileName(path)}";
 
-        if (exception != null)
-            ExceptionDispatchInfo.Capture(exception).Throw();
+                    _pdfControl.CurrentPageChanged += UpdateWindowCaption;
+                    context.IsBusy = false;
+                }
+                catch (PdfException ex) when (ex.Message == "Password required or incorrect password")
+                {
+                    // This password is not accepted
+                    return false;
+                }
+
+                // This password is accepted
+                return true;
+            };
+
+            context.ViewerContent = _passwordControl;
+            context.Title = $"[PASSWORD PROTECTED] {Path.GetFileName(path)}";
+            context.IsBusy = false;
+        }
+        catch (Exception ex)
+        {
+            return ex;
+        }
+
+        return null;
     }
 
     public void Cleanup()
     {
         GC.SuppressFinalize(this);
 
+        // Stop reading the file if it is still loading
+        _loadCts?.Cancel();
+
+        var adopted = _pdfControl?.PdfDocumentWrapper;
         _pdfControl?.Dispose();
         _pdfControl = null;
+
+        // Release a document that finished loading but was never shown
+        _loadTask?.ContinueWith(t =>
+        {
+            if (t.Status == TaskStatus.RanToCompletion && !ReferenceEquals(t.Result.Document, adopted))
+                t.Result.Document.Dispose();
+        }, TaskScheduler.Default);
+        _loadTask = null;
+
+        _loadCts?.Dispose();
+        _loadCts = null;
 
         _context = null;
     }
