@@ -42,16 +42,20 @@ internal class ImageMagickProvider : AnimationProvider
 
     public override Task<BitmapSource> GetThumbnail(Size renderSize)
     {
-        var fullSize = Meta.GetSize();
-        var orientation = Meta.GetOrientation();
-
         return new Task<BitmapSource>(() =>
         {
             try
             {
+                ThrowIfCancellationRequested();
+
+                var fullSize = Meta.GetSize();
+                var orientation = Meta.GetOrientation();
+
                 using var buffer = new MemoryStream(Meta.GetThumbnail());
                 if (buffer.Length == 0)
                     return null;
+
+                ThrowIfCancellationRequested();
 
                 var img = new BitmapImage();
                 img.BeginInit();
@@ -64,6 +68,10 @@ internal class ImageMagickProvider : AnimationProvider
                 ImageHelper.DpiHack(transformed);
                 transformed.Freeze();
                 return transformed;
+            }
+            catch (OperationCanceledException)
+            {
+                return null;
             }
             catch (Exception e)
             {
@@ -80,84 +88,104 @@ internal class ImageMagickProvider : AnimationProvider
 
     protected virtual BitmapSource GetRenderedFrame()
     {
-        var fullSize = Meta.GetSize();
-
-        var maxRenderPixels = SettingHelper.Get("MaxRenderPixels", 100_000_000L, "QuickLook.Plugin.ImageViewer");
-        if (maxRenderPixels > 0 && (long)fullSize.Width * (long)fullSize.Height > maxRenderPixels)
-        {
-            ProcessHelper.WriteLog(
-                $"Skipped full rendering {Path.LocalPath}: {fullSize.Width}x{fullSize.Height} exceeds MaxRenderPixels ({maxRenderPixels}).");
-            return null;
-        }
-
-        var settings = new MagickReadSettings
-        {
-            BackgroundColor = MagickColors.None,
-            Defines = new DngReadDefines
-            {
-                OutputColor = DngOutputColor.SRGB,
-                UseCameraWhiteBalance = true,
-                DisableAutoBrightness = false,
-            }
-        };
-
-        IMagickImage<byte> mi = null;
-        var isImageOwned = false;  // Track whether this provider owns the Magick image instance and must dispose it.
-
         try
         {
-            // Only flatten multi-layer gimp xcf files. Other formats (e.g. PSD) should avoid
-            // loading all layers via MagickImageCollection for performance.
-            if (Path.LocalPath.ToLower().EndsWith(".xcf"))
+            ThrowIfCancellationRequested();
+
+            var fullSize = Meta.GetSize();
+
+            var maxRenderPixels = SettingHelper.Get("MaxRenderPixels", 100_000_000L, "QuickLook.Plugin.ImageViewer");
+            if (maxRenderPixels > 0 && (long)fullSize.Width * (long)fullSize.Height > maxRenderPixels)
             {
-                using var layers = new MagickImageCollection(Path.LocalPath, settings);
-                if (layers.Count > 1)
+                ProcessHelper.WriteLog(
+                    $"Skipped full rendering {Path.LocalPath}: {fullSize.Width}x{fullSize.Height} exceeds MaxRenderPixels ({maxRenderPixels}).");
+                return null;
+            }
+
+            var settings = new MagickReadSettings
+            {
+                BackgroundColor = MagickColors.None,
+                Defines = new DngReadDefines
                 {
-                    mi = layers.Flatten(MagickColor.FromRgba(0, 0, 0, 0));
-                    isImageOwned = true; // Flatten creates a new image instance we must dispose.
+                    OutputColor = DngOutputColor.SRGB,
+                    UseCameraWhiteBalance = true,
+                    DisableAutoBrightness = false,
+                }
+            };
+
+            IMagickImage<byte> mi = null;
+            var isImageOwned = false;  // Track whether this provider owns the Magick image instance and must dispose it.
+
+            try
+            {
+                // Only flatten multi-layer gimp xcf files. Other formats (e.g. PSD) should avoid
+                // loading all layers via MagickImageCollection for performance.
+                if (Path.LocalPath.ToLower().EndsWith(".xcf"))
+                {
+                    using var layers = new MagickImageCollection(Path.LocalPath, settings);
+                    if (layers.Count > 1)
+                    {
+                        mi = layers.Flatten(MagickColor.FromRgba(0, 0, 0, 0));
+                        isImageOwned = true; // Flatten creates a new image instance we must dispose.
+                    }
+                    else
+                    {
+                        mi = layers[0];
+                    }
                 }
                 else
                 {
-                    mi = layers[0];
+                    // Read through an existing instance so the Progress event can cancel a huge decode.
+                    var image = new MagickImage();
+                    image.Progress += (_, args) =>
+                    {
+                        if (CancellationToken.IsCancellationRequested)
+                            args.Cancel = true;
+                    };
+                    image.Read(Path.LocalPath, settings);
+                    mi = image;
+                    isImageOwned = true; // New MagickImage created here must be disposed by this provider.
                 }
-            }
-            else
-            {
-                mi = new MagickImage(Path.LocalPath, settings);
-                isImageOwned = true; // New MagickImage created here must be disposed by this provider.
-            }
-            if (SettingHelper.Get("UseColorProfile", false, "QuickLook.Plugin.ImageViewer"))
-            {
-                if (mi.ColorSpace == ColorSpace.RGB || mi.ColorSpace == ColorSpace.sRGB || mi.ColorSpace == ColorSpace.scRGB)
+
+                ThrowIfCancellationRequested();
+
+                if (SettingHelper.Get("UseColorProfile", false, "QuickLook.Plugin.ImageViewer"))
                 {
-                    mi.SetProfile(ColorProfiles.SRGB);
-                    if (ContextObject.ColorProfileName != null)
-                        mi.SetProfile(new ColorProfile(ContextObject.ColorProfileName)); // map to monitor color
+                    if (mi.ColorSpace == ColorSpace.RGB || mi.ColorSpace == ColorSpace.sRGB || mi.ColorSpace == ColorSpace.scRGB)
+                    {
+                        mi.SetProfile(ColorProfiles.SRGB);
+                        if (ContextObject.ColorProfileName != null)
+                            mi.SetProfile(new ColorProfile(ContextObject.ColorProfileName)); // map to monitor color
+                    }
                 }
+
+                mi.AutoOrient();
+
+                if (mi.Width != (int)fullSize.Width || mi.Height != (int)fullSize.Height)
+                    mi.Resize((uint)fullSize.Width, (uint)fullSize.Height);
+
+                mi.Density = new Density(DisplayDeviceHelper.DefaultDpi * DisplayDeviceHelper.GetCurrentScaleFactor().Horizontal,
+                    DisplayDeviceHelper.DefaultDpi * DisplayDeviceHelper.GetCurrentScaleFactor().Vertical);
+
+                var img = mi.ToBitmapSourceWithDensity();
+
+                img.Freeze();
+                return img;
             }
-
-            mi.AutoOrient();
-
-            if (mi.Width != (int)fullSize.Width || mi.Height != (int)fullSize.Height)
-                mi.Resize((uint)fullSize.Width, (uint)fullSize.Height);
-
-            mi.Density = new Density(DisplayDeviceHelper.DefaultDpi * DisplayDeviceHelper.GetCurrentScaleFactor().Horizontal,
-                DisplayDeviceHelper.DefaultDpi * DisplayDeviceHelper.GetCurrentScaleFactor().Vertical);
-
-            var img = mi.ToBitmapSourceWithDensity();
-
-            img.Freeze();
-            return img;
+            finally
+            {
+                if (isImageOwned)
+                    mi?.Dispose();
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            return null;
         }
         catch (Exception e)
         {
             ProcessHelper.WriteLog(e.ToString());
             return null!;
-        }
-        finally
-        {
-            if (isImageOwned)
-                mi?.Dispose();
         }
     }
 

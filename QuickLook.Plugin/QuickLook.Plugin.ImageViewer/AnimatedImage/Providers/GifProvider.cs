@@ -44,48 +44,100 @@ internal class GifProvider : AnimationProvider
     private NativeProvider _nativeProvider;
 
     private int[] _frameDelays; // in millisecond
-    private readonly int _frameCount = 0;
+    private int _frameCount;
     private int _frameIndex = 0;
-    private readonly int _maxLoopCount = 0; // 0 - infinite loop
+    private int _maxLoopCount; // 0 - infinite loop
     private int _loopIndex = 0;
 
     private readonly TimeSpan _minTickTimeInMillisecond = TimeSpan.FromMilliseconds(20);
     private readonly object _syncRoot = new();
+    private readonly object _initLock = new();
+    private bool _initialized;
+    private bool _initializeFailed;
 
     public GifProvider(Uri path, MetaProvider meta, ContextObject contextObject) : base(path, meta, contextObject)
     {
-        if (!ImageAnimator.CanAnimate(Image.FromFile(path.LocalPath)))
-        {
-            _nativeProvider = new NativeProvider(path, meta, contextObject);
+    }
+
+    /// <summary>
+    /// Decoding a large GIF can take a while, so it is done on the first background request
+    /// instead of in the constructor (which runs on the UI thread).
+    /// </summary>
+    private void EnsureInitialized()
+    {
+        if (_initialized)
             return;
-        }
 
-        _stream = new FileStream(path.LocalPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-        _bitmap = new Bitmap(_stream);
-
-        _bitmap.SetResolution(DisplayDeviceHelper.DefaultDpi * DisplayDeviceHelper.GetCurrentScaleFactor().Horizontal,
-            DisplayDeviceHelper.DefaultDpi * DisplayDeviceHelper.GetCurrentScaleFactor().Vertical);
-
-        Animator = new Int32AnimationUsingKeyFrames { RepeatBehavior = RepeatBehavior.Forever };
-
-        _frameCount = _bitmap.GetFrameCount(FrameDimension.Time);
-        _maxLoopCount = BitConverter.ToInt16(_bitmap.GetPropertyItem(LOOP_COUNT_TAG).Value, 0);
-
-        var frameDelayData = _bitmap.GetPropertyItem(FRAME_DELAY_TAG)?.Value;
-        _frameDelays = new int[_frameCount];
-
-        for (int i = 0; i < _frameCount; i++)
+        lock (_initLock)
         {
-            _frameDelays[i] = BitConverter.ToInt32(frameDelayData, i * 4) * 10;
+            if (_initialized)
+                return;
 
-            // The current architecture only requires 3 frames,
-            // and subsequent frames are triggered by a background thread
-            // Animator.KeyFrames.Add(new LinearInt32KeyFrame(i, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(_frameDelays[i]))));
+            _initialized = true;
+
+            try
+            {
+                ThrowIfCancellationRequested();
+
+                using (var image = Image.FromFile(Path.LocalPath))
+                {
+                    if (!ImageAnimator.CanAnimate(image))
+                    {
+                        _nativeProvider = new NativeProvider(Path, Meta, ContextObject)
+                        {
+                            CancellationToken = CancellationToken,
+                        };
+                        Animator = _nativeProvider.Animator;
+                        Animator?.Freeze();
+                        return;
+                    }
+                }
+
+                ThrowIfCancellationRequested();
+
+                _stream = new FileStream(Path.LocalPath, FileMode.Open, FileAccess.Read,
+                    FileShare.ReadWrite | FileShare.Delete);
+                _bitmap = new Bitmap(_stream);
+
+                _bitmap.SetResolution(DisplayDeviceHelper.DefaultDpi * DisplayDeviceHelper.GetCurrentScaleFactor().Horizontal,
+                    DisplayDeviceHelper.DefaultDpi * DisplayDeviceHelper.GetCurrentScaleFactor().Vertical);
+
+                var animator = new Int32AnimationUsingKeyFrames { RepeatBehavior = RepeatBehavior.Forever };
+
+                _frameCount = _bitmap.GetFrameCount(FrameDimension.Time);
+                _maxLoopCount = BitConverter.ToInt16(_bitmap.GetPropertyItem(LOOP_COUNT_TAG).Value, 0);
+
+                var frameDelayData = _bitmap.GetPropertyItem(FRAME_DELAY_TAG)?.Value;
+                _frameDelays = new int[_frameCount];
+
+                for (int i = 0; i < _frameCount; i++)
+                {
+                    ThrowIfCancellationRequested();
+
+                    _frameDelays[i] = BitConverter.ToInt32(frameDelayData, i * 4) * 10;
+
+                    // The current architecture only requires 3 frames,
+                    // and subsequent frames are triggered by a background thread
+                    // animator.KeyFrames.Add(new LinearInt32KeyFrame(i, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(_frameDelays[i]))));
+                }
+
+                animator.KeyFrames.Add(new DiscreteInt32KeyFrame(0, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(0))));
+                animator.KeyFrames.Add(new DiscreteInt32KeyFrame(1, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(10))));
+                animator.KeyFrames.Add(new DiscreteInt32KeyFrame(2, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(20))));
+                animator.Freeze();
+
+                Animator = animator;
+            }
+            catch (OperationCanceledException)
+            {
+                // Preview was closed or switched while initializing
+            }
+            catch (Exception e)
+            {
+                _initializeFailed = true;
+                ProcessHelper.WriteLog(e.ToString());
+            }
         }
-
-        Animator.KeyFrames.Add(new DiscreteInt32KeyFrame(0, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(0))));
-        Animator.KeyFrames.Add(new DiscreteInt32KeyFrame(1, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(10))));
-        Animator.KeyFrames.Add(new DiscreteInt32KeyFrame(2, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(20))));
     }
 
     public override void Dispose()
@@ -118,37 +170,83 @@ internal class GifProvider : AnimationProvider
 
     public override Task<BitmapSource> GetThumbnail(Size renderSize)
     {
-        if (_nativeProvider != null)
-            return _nativeProvider.GetThumbnail(renderSize);
-
         return new Task<BitmapSource>(() =>
         {
-            lock (_syncRoot)
+            try
             {
-                if (_bitmap == null)
-                    return _frame;
+                EnsureInitialized();
 
-                _frame = _bitmap.ToBitmapSource();
-                return _frame;
+                ThrowIfCancellationRequested();
+
+                if (_initializeFailed)
+                    return null;
+
+                if (_nativeProvider != null)
+                {
+                    var task = _nativeProvider.GetThumbnail(renderSize);
+                    task.Start();
+                    return task.Result;
+                }
+
+                lock (_syncRoot)
+                {
+                    if (_bitmap == null)
+                        return _frame;
+
+                    _frame = _bitmap.ToBitmapSource();
+                    return _frame;
+                }
+            }
+            catch (OperationCanceledException)
+            {
+                return null;
+            }
+            catch (Exception e)
+            {
+                ProcessHelper.WriteLog(e.ToString());
+                return null;
             }
         });
     }
 
     public override Task<BitmapSource> GetRenderedFrame(int index)
     {
-        if (_nativeProvider != null)
-            return _nativeProvider.GetRenderedFrame(index);
-
         return new Task<BitmapSource>(() =>
         {
-            if (!_isPlaying)
+            try
             {
-                _isPlaying = true;
+                EnsureInitialized();
 
-                BeginAnimateBackground();
+                ThrowIfCancellationRequested();
+
+                if (_initializeFailed)
+                    return null;
+
+                if (_nativeProvider != null)
+                {
+                    var task = _nativeProvider.GetRenderedFrame(index);
+                    task.Start();
+                    return task.Result;
+                }
+
+                if (!_isPlaying)
+                {
+                    _isPlaying = true;
+
+                    BeginAnimateBackground();
+                }
+
+                return _frame;
             }
-
-            return _frame;
+            catch (OperationCanceledException)
+            {
+                return null;
+            }
+            catch (Exception e)
+            {
+                ProcessHelper.WriteLog(e.ToString());
+                return null;
+            }
         });
     }
 

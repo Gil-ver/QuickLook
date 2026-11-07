@@ -37,75 +37,158 @@ namespace QuickLook.Plugin.ImageViewer.AnimatedImage.Providers;
 /// </summary>
 internal class APngProvider : AnimationProvider
 {
-    private readonly Frame _baseFrame;
-    private readonly List<FrameInfo> _frames;
-    private readonly List<BitmapSource> _renderedFrames;
+    private Frame _baseFrame;
+    private List<FrameInfo> _frames = [];
+    private List<BitmapSource> _renderedFrames = [];
     private int _lastEffectivePreviousPreviousFrameIndex;
     private AnimationProvider _fallbackImageProvider;
+    private readonly object _initLock = new();
+    private bool _initialized;
 
     public APngProvider(Uri path, MetaProvider meta, ContextObject contextObject) : base(path, meta, contextObject)
     {
-        if (!IsAnimatedPng(path.LocalPath))
-        {
-            var useNativeProvider = SettingHelper.Get("UseNativeProvider", true, "QuickLook.Plugin.ImageViewer");
+    }
 
-            _fallbackImageProvider = useNativeProvider ?
-                new NativeProvider(path, meta, contextObject) :
-                new ImageMagickProvider(path, meta, contextObject);
-            Animator = _fallbackImageProvider.Animator;
+    /// <summary>
+    /// Parsing a large APNG can take a while, so it is done on the first background request
+    /// instead of in the constructor (which runs on the UI thread).
+    /// </summary>
+    private void EnsureInitialized()
+    {
+        if (_initialized)
             return;
-        }
 
-        var decoder = new APNGBitmap(path.LocalPath);
-
-        _baseFrame = decoder.DefaultImage;
-        _frames = new List<FrameInfo>(decoder.Frames.Length);
-        _renderedFrames = new List<BitmapSource>(decoder.Frames.Length);
-        Enumerable.Repeat(0, decoder.Frames.Length).ForEach(_ => _renderedFrames.Add(null));
-
-        Animator = new Int32AnimationUsingKeyFrames { RepeatBehavior = RepeatBehavior.Forever };
-
-        var wallclock = TimeSpan.Zero;
-
-        for (var i = 0; i < decoder.Frames.Length; i++)
+        lock (_initLock)
         {
-            var frame = decoder.Frames[i];
+            if (_initialized)
+                return;
 
-            _frames.Add(new FrameInfo(decoder.IHDRChunk, frame));
+            _initialized = true;
 
-            Animator.KeyFrames.Add(new DiscreteInt32KeyFrame(i, KeyTime.FromTimeSpan(wallclock)));
-            wallclock += _frames[i].Delay;
+            try
+            {
+                ThrowIfCancellationRequested();
+
+                if (!IsAnimatedPng(Path.LocalPath))
+                {
+                    var useNativeProvider = SettingHelper.Get("UseNativeProvider", true, "QuickLook.Plugin.ImageViewer");
+
+                    _fallbackImageProvider = useNativeProvider ?
+                        new NativeProvider(Path, Meta, ContextObject) :
+                        new ImageMagickProvider(Path, Meta, ContextObject);
+                    _fallbackImageProvider.CancellationToken = CancellationToken;
+                    Animator = _fallbackImageProvider.Animator;
+                    Animator?.Freeze();
+                    return;
+                }
+
+                var decoder = new APNGBitmap(Path.LocalPath);
+
+                ThrowIfCancellationRequested();
+
+                _baseFrame = decoder.DefaultImage;
+                _frames = new List<FrameInfo>(decoder.Frames.Length);
+                _renderedFrames = new List<BitmapSource>(decoder.Frames.Length);
+                Enumerable.Repeat(0, decoder.Frames.Length).ForEach(_ => _renderedFrames.Add(null));
+
+                var animator = new Int32AnimationUsingKeyFrames { RepeatBehavior = RepeatBehavior.Forever };
+
+                var wallclock = TimeSpan.Zero;
+
+                for (var i = 0; i < decoder.Frames.Length; i++)
+                {
+                    ThrowIfCancellationRequested();
+
+                    var frame = decoder.Frames[i];
+
+                    _frames.Add(new FrameInfo(decoder.IHDRChunk, frame));
+
+                    animator.KeyFrames.Add(new DiscreteInt32KeyFrame(i, KeyTime.FromTimeSpan(wallclock)));
+                    wallclock += _frames[i].Delay;
+                }
+
+                animator.Freeze();
+                Animator = animator;
+            }
+            catch (OperationCanceledException)
+            {
+                // Preview was closed or switched while initializing
+            }
+            catch (Exception e)
+            {
+                ProcessHelper.WriteLog(e.ToString());
+            }
         }
     }
 
     public override Task<BitmapSource> GetThumbnail(Size renderSize)
     {
-        if (_fallbackImageProvider != null)
-            return _fallbackImageProvider.GetThumbnail(renderSize);
-
         return new Task<BitmapSource>(() =>
         {
-            var bs = _baseFrame.GetBitmapSource();
+            try
+            {
+                EnsureInitialized();
 
-            bs.Freeze();
-            return bs;
+                ThrowIfCancellationRequested();
+
+                if (_fallbackImageProvider != null)
+                {
+                    var task = _fallbackImageProvider.GetThumbnail(renderSize);
+                    task.Start();
+                    return task.Result;
+                }
+
+                var bs = _baseFrame.GetBitmapSource();
+
+                bs.Freeze();
+                return bs;
+            }
+            catch (OperationCanceledException)
+            {
+                return null;
+            }
+            catch (Exception e)
+            {
+                ProcessHelper.WriteLog(e.ToString());
+                return null;
+            }
         });
     }
 
     public override Task<BitmapSource> GetRenderedFrame(int index)
     {
-        if (_fallbackImageProvider != null)
-            return _fallbackImageProvider.GetRenderedFrame(index);
-
-        if (_renderedFrames[index] != null)
-            return new Task<BitmapSource>(() => _renderedFrames[index]);
-
         return new Task<BitmapSource>(() =>
         {
-            var rendered = Render(index);
-            _renderedFrames[index] = rendered;
+            try
+            {
+                EnsureInitialized();
 
-            return rendered;
+                ThrowIfCancellationRequested();
+
+                if (_fallbackImageProvider != null)
+                {
+                    var task = _fallbackImageProvider.GetRenderedFrame(index);
+                    task.Start();
+                    return task.Result;
+                }
+
+                if (_renderedFrames[index] != null)
+                    return _renderedFrames[index];
+
+                var rendered = Render(index);
+                _renderedFrames[index] = rendered;
+
+                return rendered;
+            }
+            catch (OperationCanceledException)
+            {
+                return null;
+            }
+            catch (Exception e)
+            {
+                ProcessHelper.WriteLog(e.ToString());
+                return null;
+            }
         });
     }
 
@@ -124,6 +207,8 @@ internal class APngProvider : AnimationProvider
 
     private BitmapSource Render(int index)
     {
+        ThrowIfCancellationRequested();
+
         var currentFrame = _frames[index];
         FrameInfo previousFrame = null;
         BitmapSource previousRendered = null;

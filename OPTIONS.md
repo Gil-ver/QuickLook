@@ -217,6 +217,13 @@ These keys are also stored in `QuickLook.config`.
 - Example:
   - `<MaxRenderPixels>50000000</MaxRenderPixels>`
 
+### `<PreviewRenderDelayMs>`
+- Default: `200`
+- Type: `Integer`
+- Description: Delay before the first full-resolution frame is decoded. The embedded thumbnail is shown immediately, so quick file switching does not start expensive decodes that are about to be abandoned. Increase this value on slow disks; set to `0` to render immediately.
+- Example:
+  - `<PreviewRenderDelayMs>0</PreviewRenderDelayMs>` to disable the delay.
+
 ## QuickLook.Plugin.VideoViewer.config options
 
 ### `<ShouldLoop>`

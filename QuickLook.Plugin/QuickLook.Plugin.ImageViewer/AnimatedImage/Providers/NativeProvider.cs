@@ -40,18 +40,20 @@ internal class NativeProvider : AnimationProvider
 
     public override Task<BitmapSource> GetThumbnail(Size renderSize)
     {
-        var fullSize = Meta.GetSize();
-        var decodeWidth =
-            (int)Math.Round(Math.Min(Meta.GetSize().Width, Math.Max(1d, Math.Floor(renderSize.Width))));
-        var decodeHeight =
-            (int)Math.Round(Math.Min(Meta.GetSize().Height, Math.Max(1d, Math.Floor(renderSize.Height))));
-        var orientation = Meta.GetOrientation();
-        var rotate = ShouldRotate(orientation);
-
         return new Task<BitmapSource>(() =>
         {
             try
             {
+                ThrowIfCancellationRequested();
+
+                var fullSize = Meta.GetSize();
+                var decodeWidth =
+                    (int)Math.Round(Math.Min(fullSize.Width, Math.Max(1d, Math.Floor(renderSize.Width))));
+                var decodeHeight =
+                    (int)Math.Round(Math.Min(fullSize.Height, Math.Max(1d, Math.Floor(renderSize.Height))));
+                var orientation = Meta.GetOrientation();
+                var rotate = ShouldRotate(orientation);
+
                 var img = new BitmapImage();
                 img.BeginInit();
                 img.UriSource = Path;
@@ -61,6 +63,8 @@ internal class NativeProvider : AnimationProvider
                 img.DecodePixelWidth = rotate ? decodeHeight : decodeWidth;
                 img.DecodePixelHeight = rotate ? decodeWidth : decodeHeight;
                 img.EndInit();
+
+                ThrowIfCancellationRequested();
 
                 var scaled = rotate
                     ? new TransformedBitmap(img,
@@ -75,6 +79,10 @@ internal class NativeProvider : AnimationProvider
 
                 return rotated;
             }
+            catch (OperationCanceledException)
+            {
+                return null;
+            }
             // System.IO.IOException: Cannot read from the stream.
             // Inner Exception: COMException(0x88982F72): Failed to read from the stream.
             catch (IOException ioe) when (ioe.InnerException is COMException come)
@@ -85,8 +93,11 @@ internal class NativeProvider : AnimationProvider
                 // But it may cause color casts, so fallback to ImageMagick
                 if (come.Message.Contains("0x88982F72"))
                 {
-                    var fallbackProvidor = new ImageMagickProvider(Path, Meta, ContextObject);
-                    var task = fallbackProvidor.GetThumbnail(renderSize);
+                    var fallbackProvider = new ImageMagickProvider(Path, Meta, ContextObject)
+                    {
+                        CancellationToken = CancellationToken,
+                    };
+                    var task = fallbackProvider.GetThumbnail(renderSize);
 
                     task.Start();
                     return task.Result;
@@ -104,13 +115,16 @@ internal class NativeProvider : AnimationProvider
 
     public override Task<BitmapSource> GetRenderedFrame(int index)
     {
-        var fullSize = Meta.GetSize();
-        var rotate = ShouldRotate(Meta.GetOrientation());
-
         return new Task<BitmapSource>(() =>
         {
             try
             {
+                ThrowIfCancellationRequested();
+
+                var fullSize = Meta.GetSize();
+                var orientation = Meta.GetOrientation();
+                var rotate = ShouldRotate(orientation);
+
                 var img = new BitmapImage();
                 img.BeginInit();
                 img.UriSource = Path;
@@ -120,12 +134,18 @@ internal class NativeProvider : AnimationProvider
                 img.DecodePixelHeight = (int)(rotate ? fullSize.Width : fullSize.Height);
                 img.EndInit();
 
-                var img2 = ApplyTransformFromExif(img, Meta.GetOrientation());
+                ThrowIfCancellationRequested();
+
+                var img2 = ApplyTransformFromExif(img, orientation);
 
                 ImageHelper.DpiHack(img2);
                 img2.Freeze();
 
                 return img2;
+            }
+            catch (OperationCanceledException)
+            {
+                return null;
             }
             // System.IO.IOException: Cannot read from the stream.
             // Inner Exception: COMException(0x88982F72): Failed to read from the stream.
@@ -137,8 +157,11 @@ internal class NativeProvider : AnimationProvider
                 // But it may cause color casts, so fallback to ImageMagick
                 if (come.Message.Contains("0x88982F72"))
                 {
-                    var fallbackProvidor = new ImageMagickProvider(Path, Meta, ContextObject);
-                    var task = fallbackProvidor.GetRenderedFrame(index);
+                    var fallbackProvider = new ImageMagickProvider(Path, Meta, ContextObject)
+                    {
+                        CancellationToken = CancellationToken,
+                    };
+                    var task = fallbackProvider.GetRenderedFrame(index);
 
                     task.Start();
                     return task.Result;

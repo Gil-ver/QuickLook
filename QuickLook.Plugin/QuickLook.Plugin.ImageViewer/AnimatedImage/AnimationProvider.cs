@@ -17,6 +17,7 @@
 
 using QuickLook.Common.Plugin;
 using System;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Media.Animation;
@@ -32,7 +33,16 @@ internal abstract class AnimationProvider(Uri path, MetaProvider meta, ContextOb
 
     public ContextObject ContextObject { get; } = contextObject;
 
+    public CancellationToken CancellationToken { get; set; } = CancellationToken.None;
+
     public Int32AnimationUsingKeyFrames Animator { get; protected set; }
+
+    protected bool IsCancellationRequested => CancellationToken.IsCancellationRequested;
+
+    protected void ThrowIfCancellationRequested()
+    {
+        CancellationToken.ThrowIfCancellationRequested();
+    }
 
     public abstract void Dispose();
 

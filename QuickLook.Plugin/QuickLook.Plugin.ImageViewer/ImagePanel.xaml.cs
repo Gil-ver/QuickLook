@@ -61,6 +61,10 @@ public partial class ImagePanel : UserControl, INotifyPropertyChanged, IDisposab
     private double _zoomToFitFactor;
     private bool _zoomWithControlKey;
 
+    private readonly CancellationTokenSource _metaCts = new();
+    private bool _metaLoaded;
+    private bool _metaLoading;
+
     private Visibility _copyIconVisibility = Visibility.Visible;
     private Visibility _saveAsVisibility = Visibility.Collapsed;
     private Visibility _reverseColorVisibility = Visibility.Collapsed;
@@ -321,6 +325,9 @@ public partial class ImagePanel : UserControl, INotifyPropertyChanged, IDisposab
 
     public void Dispose()
     {
+        _metaCts.Cancel();
+        _metaCts.Dispose();
+
         viewPanelImage?.Dispose();
         viewPanelImage = null;
     }
@@ -403,22 +410,66 @@ public partial class ImagePanel : UserControl, INotifyPropertyChanged, IDisposab
 
     private void ShowMeta()
     {
+        _ = ShowMetaAsync();
+    }
+
+    private async Task ShowMetaAsync()
+    {
+        if (_metaLoaded || _metaLoading || Meta == null)
+            return;
+
+        _metaLoading = true;
+        var token = _metaCts.Token;
         textMeta.Inlines.Clear();
-        Meta.GetExif().Values.ForEach(m =>
+        textMeta.Inlines.Add(new Run(TranslationHelper.Get("InfoPanel_Loading", failsafe: "Loading...")));
+
+        try
         {
-            if (string.IsNullOrWhiteSpace(m.Item1) || string.IsNullOrWhiteSpace(m.Item2))
+            var meta = Meta;
+            var items = await Task.Run(() =>
+            {
+                return meta.GetExif().Values
+                    .Where(m => !string.IsNullOrWhiteSpace(m.Item1) && !string.IsNullOrWhiteSpace(m.Item2))
+                    .ToList();
+            }, token);
+
+            if (token.IsCancellationRequested || !IsLoaded)
                 return;
 
-            textMeta.Inlines.Add(new Run(m.Item1) { FontWeight = FontWeights.SemiBold });
-            textMeta.Inlines.Add(": ");
-            textMeta.Inlines.Add(m.Item2);
-            textMeta.Inlines.Add("\r\n");
-        });
-        if (textMeta.Inlines.Count > 0)
-            textMeta.Inlines.Remove(textMeta.Inlines.LastInline);
+            _metaLoaded = true;
 
-        if (!textMeta.Inlines.Any())
+            textMeta.Inlines.Clear();
+            foreach (var item in items)
+            {
+                textMeta.Inlines.Add(new Run(item.Item1) { FontWeight = FontWeights.SemiBold });
+                textMeta.Inlines.Add(": ");
+                textMeta.Inlines.Add(item.Item2);
+                textMeta.Inlines.Add("\r\n");
+            }
+
+            if (textMeta.Inlines.Count > 0)
+                textMeta.Inlines.Remove(textMeta.Inlines.LastInline);
+
+            if (!textMeta.Inlines.Any())
+            {
+                MetaIconVisibility = Visibility.Collapsed;
+                textMeta.Visibility = Visibility.Collapsed;
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // Preview was closed while metadata was loading
+        }
+        catch (Exception e)
+        {
+            Debug.WriteLine(e);
+            textMeta.Inlines.Clear();
             MetaIconVisibility = Visibility.Collapsed;
+        }
+        finally
+        {
+            _metaLoading = false;
+        }
     }
 
     public event EventHandler<int> ImageScrolled;

@@ -29,6 +29,7 @@ namespace QuickLook.Plugin.ImageViewer;
 public partial class MetaProvider
 {
     private readonly SortedDictionary<string, (string, string)> _cache = []; // [key, [label, value]]
+    private readonly object _cacheLock = new();
 
     private readonly string _path;
 
@@ -37,23 +38,25 @@ public partial class MetaProvider
         _path = path;
 
         InitializePsd();
-
-        if (!IsPsdFastPath)
-            GetExif();
     }
 
     public SortedDictionary<string, (string, string)> GetExif()
     {
-        if (_cache.Count != 0)
-            return _cache;
+        lock (_cacheLock)
+        {
+            if (_cache.Count != 0)
+                return _cache;
 
-        if (IsPsdFastPath)
-            return GetPsdExif();
+            if (IsPsdFastPath)
+                return GetPsdExif();
+        }
 
+        // Metadata parsing can be slow (large XMP blocks); callers run this on a background thread.
         var exif = NativeMethods.GetExif(_path);
         if (string.IsNullOrEmpty(exif))
             return _cache;
 
+        var parsed = new SortedDictionary<string, (string, string)>();
         var xml = new XmlDocument();
         xml.LoadXml(exif);
         var iter = xml.SelectNodes("/Exif/child::node()")?.GetEnumerator();
@@ -66,10 +69,19 @@ public partial class MetaProvider
             var label = node.Attributes?["Label"]?.InnerText;
             var value = node.InnerText;
 
-            _cache.Add(key, (label, value));
+            parsed[key] = (label, value);
         }
 
-        return _cache;
+        lock (_cacheLock)
+        {
+            if (_cache.Count == 0)
+            {
+                foreach (var pair in parsed)
+                    _cache[pair.Key] = pair.Value;
+            }
+
+            return _cache;
+        }
     }
 
     public byte[] GetThumbnail()
@@ -89,8 +101,13 @@ public partial class MetaProvider
                 return psdSize;
         }
 
-        _cache.TryGetValue("_.Size.Width", out var w_);
-        _cache.TryGetValue("_.Size.Height", out var h_);
+        (string, string) w_;
+        (string, string) h_;
+        lock (_cacheLock)
+        {
+            _cache.TryGetValue("_.Size.Width", out w_);
+            _cache.TryGetValue("_.Size.Height", out h_);
+        }
 
         if (int.TryParse(w_.Item2, out var w) && int.TryParse(h_.Item2, out var h))
             return new Size(w, h);
@@ -116,6 +133,17 @@ public partial class MetaProvider
             mi.Ping(_path);
             w = (int)mi.Width;
             h = (int)mi.Height;
+
+            // Report the displayed (orientation-corrected) size, matching the previous EXIF result.
+            switch (mi.Orientation)
+            {
+                case ImageMagick.OrientationType.LeftTop:
+                case ImageMagick.OrientationType.RightTop:
+                case ImageMagick.OrientationType.RightBottom:
+                case ImageMagick.OrientationType.LeftBottom:
+                    (w, h) = (h, w);
+                    break;
+            }
         }
         catch
         {
