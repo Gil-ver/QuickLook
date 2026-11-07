@@ -79,9 +79,12 @@ public partial class ImagePanel : UserControl, INotifyPropertyChanged, IDisposab
         buttonReverseColor.Click += OnReverseColorOnClick;
 
         buttonMeta.Click += (sender, e) =>
+        {
+            ShowMeta();
             textMeta.Visibility = textMeta.Visibility == Visibility.Collapsed
                 ? Visibility.Visible
                 : Visibility.Collapsed;
+        };
 
         buttonBackgroundColour.Click += OnBackgroundColourOnClick;
 
@@ -118,7 +121,6 @@ public partial class ImagePanel : UserControl, INotifyPropertyChanged, IDisposab
 
         _ = meta.GetSize();
 
-        ShowMeta();
         Theme = ContextObject.Theme;
     }
 
@@ -412,7 +414,9 @@ public partial class ImagePanel : UserControl, INotifyPropertyChanged, IDisposab
             textMeta.Inlines.Add(m.Item2);
             textMeta.Inlines.Add("\r\n");
         });
-        textMeta.Inlines.Remove(textMeta.Inlines.LastInline);
+        if (textMeta.Inlines.Count > 0)
+            textMeta.Inlines.Remove(textMeta.Inlines.LastInline);
+
         if (!textMeta.Inlines.Any())
             MetaIconVisibility = Visibility.Collapsed;
     }

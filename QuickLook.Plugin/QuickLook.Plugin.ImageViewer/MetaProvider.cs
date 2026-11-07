@@ -36,13 +36,19 @@ public partial class MetaProvider
     {
         _path = path;
 
-        GetExif();
+        InitializePsd();
+
+        if (!IsPsdFastPath)
+            GetExif();
     }
 
     public SortedDictionary<string, (string, string)> GetExif()
     {
         if (_cache.Count != 0)
             return _cache;
+
+        if (IsPsdFastPath)
+            return GetPsdExif();
 
         var exif = NativeMethods.GetExif(_path);
         if (string.IsNullOrEmpty(exif))
@@ -68,11 +74,21 @@ public partial class MetaProvider
 
     public byte[] GetThumbnail()
     {
+        if (IsPsdFastPath)
+            return TryGetPsdThumbnail();
+
         return NativeMethods.GetThumbnail(_path) ?? [];
     }
 
     public Size GetSize()
     {
+        if (IsPsdFastPath)
+        {
+            var psdSize = TryGetPsdSize();
+            if (!psdSize.IsEmpty)
+                return psdSize;
+        }
+
         _cache.TryGetValue("_.Size.Width", out var w_);
         _cache.TryGetValue("_.Size.Height", out var h_);
 
@@ -113,6 +129,9 @@ public partial class MetaProvider
 
     public Orientation GetOrientation()
     {
+        if (IsPsdFastPath)
+            return Orientation.TopLeft;
+
         return (Orientation)NativeMethods.GetOrientation(_path);
     }
 }

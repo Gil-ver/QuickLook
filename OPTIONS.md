@@ -203,6 +203,20 @@ These keys are also stored in `QuickLook.config`.
 - Example:
   - `<LastTheme>2</LastTheme>`
 
+### `<PsdFastPath>`
+- Default: `True`
+- Type: `Boolean`
+- Description: Read the PSD/PSB header and embedded JPEG thumbnail directly instead of parsing EXIF/XMP metadata with exiv2. This avoids preview hangs caused by unusually large `photoshop:DocumentAncestors` XMP blocks. When enabled, the metadata panel shows header-derived values (size, file type, color mode, bit depth, channels) instead of the full XMP dump.
+- Example:
+  - `<PsdFastPath>False</PsdFastPath>` to restore the previous exiv2-based behavior for PSD/PSB.
+
+### `<MaxRenderPixels>`
+- Default: `100000000`
+- Type: `Integer` (`Int64`)
+- Description: Maximum pixel count allowed for full-resolution decoding. Images larger than this limit keep showing the embedded thumbnail instead of being fully decoded, which prevents out-of-memory failures on very large files. Set to `0` to disable the limit.
+- Example:
+  - `<MaxRenderPixels>50000000</MaxRenderPixels>`
+
 ## QuickLook.Plugin.VideoViewer.config options
 
 ### `<ShouldLoop>`

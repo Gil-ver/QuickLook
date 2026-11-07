@@ -128,14 +128,12 @@ public class AnimatedImage : Image, IDisposable
                 return;
             }
 
-            instance.Source = _.Result;
-
             if (_.Result != null)
             {
+                instance.Source = _.Result;
                 instance.DoZoomToFit?.Invoke(instance, EventArgs.Empty);
                 instance.ImageLoaded?.Invoke(instance, EventArgs.Empty);
             }
-
             instance.BeginAnimation(AnimationFrameIndexProperty, instance._animation?.Animator);
         }));
         task.Start();
@@ -169,7 +167,8 @@ public class AnimatedImage : Image, IDisposable
                 return;
             }
 
-            instance.Source = _.Result;
+            if (_.Result != null)
+                instance.Source = _.Result;
 
             if (firstLoad)
             {

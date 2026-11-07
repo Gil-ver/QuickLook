@@ -81,6 +81,15 @@ internal class ImageMagickProvider : AnimationProvider
     protected virtual BitmapSource GetRenderedFrame()
     {
         var fullSize = Meta.GetSize();
+
+        var maxRenderPixels = SettingHelper.Get("MaxRenderPixels", 100_000_000L, "QuickLook.Plugin.ImageViewer");
+        if (maxRenderPixels > 0 && (long)fullSize.Width * (long)fullSize.Height > maxRenderPixels)
+        {
+            ProcessHelper.WriteLog(
+                $"Skipped full rendering {Path.LocalPath}: {fullSize.Width}x{fullSize.Height} exceeds MaxRenderPixels ({maxRenderPixels}).");
+            return null;
+        }
+
         var settings = new MagickReadSettings
         {
             BackgroundColor = MagickColors.None,
