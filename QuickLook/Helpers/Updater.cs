@@ -30,6 +30,11 @@ namespace QuickLook.Helpers;
 
 internal class Updater
 {
+    private const string DefaultReleaseUrl = "https://github.com/Gil-ver/QuickLook/releases/latest";
+
+    private const string DefaultManifestUrl =
+        "https://raw.githubusercontent.com/Gil-ver/QuickLook/release/update.json";
+
     // "silent" indicates whether this check was automatic/background.
     // When "silent" is true, do not open or invoke UI that shows
     // the full markdown release notes. Only show detailed release
@@ -44,15 +49,22 @@ internal class Updater
             return;
         }
 
+        var manifestUrl = SettingHelper.Get("UpdateManifestUrl", DefaultManifestUrl);
+        if (string.IsNullOrWhiteSpace(manifestUrl))
+            return;
+
         _ = Task.Run(() =>
         {
             try
             {
-                var json = DownloadJson("https://api.github.com/repos/QL-Win/QuickLook/releases/latest");
+                var json = DownloadJson(manifestUrl);
+                var nVersion = (string)json["version"];
+                var releaseUrl = (string)json["url"] ?? DefaultReleaseUrl;
 
-                var nVersion = (string)json["tag_name"];
+                if (!Version.TryParse(nVersion, out var remoteVersion))
+                    return;
 
-                if (new Version(nVersion) <= Assembly.GetExecutingAssembly().GetName().Version)
+                if (remoteVersion <= Assembly.GetExecutingAssembly().GetName().Version)
                 {
                     if (!silent)
                     {
@@ -63,56 +75,13 @@ internal class Updater
                     return;
                 }
 
-                // Only collect and show the detailed markdown release notes
-                // when the update check is explicitly initiated by the user
-                // (i.e. not a silent/automatic background check).
-                if (!silent)
-                    CollectAndShowReleaseNotes();
-
                 Application.Current.Dispatcher.Invoke(() =>
                 {
                     TrayIconManager.ShowNotification(string.Empty,
                         string.Format(TranslationHelper.Get("Update_Found"), nVersion),
                         timeout: 20000,
-                        clickEvent: () =>
-                            Process.Start("https://github.com/QL-Win/QuickLook/releases/latest"));
+                        clickEvent: () => Process.Start(releaseUrl));
                 });
-            }
-            catch (Exception e)
-            {
-                Debug.WriteLine(e.Message);
-                Application.Current.Dispatcher.Invoke(
-                    () => TrayIconManager.ShowNotification(string.Empty,
-                        string.Format(TranslationHelper.Get("Update_Error"), e.Message)));
-            }
-        });
-    }
-
-    private static void CollectAndShowReleaseNotes()
-    {
-        _ = Task.Run(() =>
-        {
-            try
-            {
-                var json = DownloadJson("https://api.github.com/repos/QL-Win/QuickLook/releases");
-
-                var notes = "# A new version of QuickLook is available!\r\n";
-
-                var count = 0;
-                foreach (var item in json)
-                {
-                    notes += $"## {item["name"]}\r\n\r\n";
-                    notes += item["body"] + "\r\n\r\n";
-
-                    if (count++ > 10)
-                        break;
-                }
-
-                var changeLogPath = Path.GetTempFileName() + ".md";
-                File.WriteAllText(changeLogPath, notes);
-
-                PipeServerManager.PostMessage(PipeMessages.Invoke, changeLogPath);
-                PipeServerManager.PostMessage(PipeMessages.Forget);
             }
             catch (Exception e)
             {

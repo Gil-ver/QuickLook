@@ -123,6 +123,13 @@ Example:
 - Example:
   - `<DisableAutoUpdateCheck>True</DisableAutoUpdateCheck>`
 
+### `<UpdateManifestUrl>`
+- Default: `https://raw.githubusercontent.com/Gil-ver/QuickLook/release/update.json`
+- Type: `String`
+- Description: URL of the update manifest. QuickLook Perf reads `version` and `url` from this JSON file instead of using the official QuickLook release API. Set to an empty value to disable update checks.
+- Example:
+  - `<UpdateManifestUrl>https://raw.githubusercontent.com/Gil-ver/QuickLook/release/update.json</UpdateManifestUrl>`
+
 ### `<LastUpdateTicks>`
 - Default: none / internal
 - Type: `Int64`
@@ -223,15 +230,6 @@ These keys are also stored in `QuickLook.config`.
 - Description: Delay before the first full-resolution frame is decoded. The embedded thumbnail is shown immediately, so quick file switching does not start expensive decodes that are about to be abandoned. Increase this value on slow disks; set to `0` to render immediately.
 - Example:
   - `<PreviewRenderDelayMs>0</PreviewRenderDelayMs>` to disable the delay.
-
-## QuickLook.Plugin.ModelViewer.config options
-
-### `<MaxModelTriangles>`
-- Default: `1500000`
-- Type: `Integer`
-- Description: Maximum number of triangles imported for an interactive 3D preview. More complex models display their mesh/triangle count instead of building an oversized WPF scene. Set to `0` to disable this limit.
-- Example:
-  - `<MaxModelTriangles>3000000</MaxModelTriangles>`
 
 ## QuickLook.Plugin.VideoViewer.config options
 

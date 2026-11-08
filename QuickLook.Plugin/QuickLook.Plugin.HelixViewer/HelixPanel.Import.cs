@@ -40,7 +40,8 @@ public partial class HelixPanel
                 AssimpNative.Load();
 
                 var context = new AssimpContext();
-                var scene = context.ImportFile(_path, PostProcessSteps.Triangulate);
+                using var stream = File.OpenRead(_path);
+                var scene = context.ImportFileFromStream(stream, PostProcessSteps.Triangulate, Path.GetExtension(_path));
 
                 foreach (var mesh in scene.Meshes)
                 {
@@ -58,7 +59,7 @@ public partial class HelixPanel
                     modelVisual.Content = model;
                 }
             }
-            if (importerType == ImporterType.Extended_PCD)
+            else if (importerType == ImporterType.Extended_PCD)
             {
                 // Only support PCD files with PointXYZ format
                 // Not supported for Color or Intensity formats
@@ -152,6 +153,7 @@ public partial class HelixPanel
 
                 modelVisual.Content = model3DGroup;
             }
+            Dispatcher.BeginInvoke(new Action(() => viewer.ZoomExtents()), System.Windows.Threading.DispatcherPriority.Loaded);
         }
         catch (Exception ex)
         {

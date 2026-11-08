@@ -214,8 +214,13 @@ Update not completed yet...
 - `.fbx` (Autodesk FBX, static geometry preview)
 - `.glb`, `.gltf` (glTF 2.0)
 - `.ply` (Polygon File Format)
+- `.3ds` (3D Studio)
+- `.lwo` (LightWave Object)
+- `.3mf` (3D Manufacturing Format)
+- `.dae` (COLLADA)
+- `.pcd` (Point Cloud Data)
 
-3D models can be rotated, panned, and zoomed. Textures and skeletal animation are not currently rendered.
+3D models can be rotated, panned, and zoomed. Interactive 3D previews use HelixViewer and require a 64-bit (x64) process. `.blend` files are not supported.
 
 ### PDF files
 - `.pdf` (Portable Document Format)

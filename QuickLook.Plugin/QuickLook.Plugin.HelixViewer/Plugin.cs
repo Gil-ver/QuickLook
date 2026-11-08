@@ -20,6 +20,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Windows;
 
 namespace QuickLook.Plugin.HelixViewer;
@@ -35,7 +36,7 @@ public sealed class Plugin : IViewer
         ".stl", ".obj", ".3ds", ".lwo", ".ply",
 
         // Extended supported by Assimp
-        ".fbx", ".3mf", ".blend", ".glb", ".gltf", ".dae",
+        ".fbx", ".3mf", ".glb", ".gltf", ".dae",
 #if S_DXF
         ".dxf",
 #endif
@@ -57,6 +58,10 @@ public sealed class Plugin : IViewer
 
     public bool CanHandle(string path)
     {
+        // HelixViewer ships a win-x64 native Assimp library only.
+        if (RuntimeInformation.ProcessArchitecture != Architecture.X64)
+            return false;
+
         return !Directory.Exists(path)
             && WellKnownExtensions.Any(ext => path.EndsWith(ext, StringComparison.OrdinalIgnoreCase))
             && Handler.CanHandle(path);
