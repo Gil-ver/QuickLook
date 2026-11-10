@@ -62,17 +62,21 @@ internal static class HelixModelLoader
         }
 
         var group = new Model3DGroup();
+        var axisTransform = GetAxisTransform(scene);
 
         if (scene.RootNode != null)
         {
-            AddNode(scene.RootNode, Matrix4x4.Identity, geometries, group, cancellationToken);
+            AddNode(scene.RootNode, Matrix4x4.Identity, axisTransform, geometries, group, cancellationToken);
         }
         else
         {
+            var axisMatrixTransform = new MatrixTransform3D(axisTransform);
+            axisMatrixTransform.Freeze();
+
             for (var i = 0; i < geometries.Length; i++)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                AddMesh(geometries[i], Transform3D.Identity, group);
+                AddMesh(geometries[i], axisMatrixTransform, group);
             }
         }
 
@@ -109,14 +113,16 @@ internal static class HelixModelLoader
     private static void AddNode(
         Node node,
         Matrix4x4 parentTransform,
+        Matrix3D axisTransform,
         MeshGeometry3D[] geometries,
         Model3DGroup group,
         CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
 
-        var worldTransform = parentTransform * node.Transform;
-        var matrixTransform = new MatrixTransform3D(ToMatrix3D(worldTransform));
+        var worldTransform = node.Transform * parentTransform;
+        var matrixTransform = new MatrixTransform3D(
+            Matrix3D.Multiply(ToMatrix3D(worldTransform), axisTransform));
         matrixTransform.Freeze();
 
         foreach (var meshIndex in node.MeshIndices)
@@ -131,7 +137,7 @@ internal static class HelixModelLoader
 
         foreach (var child in node.Children)
         {
-            AddNode(child, worldTransform, geometries, group, cancellationToken);
+            AddNode(child, worldTransform, axisTransform, geometries, group, cancellationToken);
         }
     }
 
@@ -161,6 +167,60 @@ internal static class HelixModelLoader
             matrix.A2, matrix.B2, matrix.C2, matrix.D2,
             matrix.A3, matrix.B3, matrix.C3, matrix.D3,
             matrix.A4, matrix.B4, matrix.C4, matrix.D4);
+    }
+
+    private static Matrix3D GetAxisTransform(Scene scene)
+    {
+        if (scene.Metadata == null
+            || !TryGetMetadataInt(scene.Metadata, "UpAxis", out var upAxis)
+            || !TryGetMetadataInt(scene.Metadata, "FrontAxis", out var frontAxis)
+            || !TryGetMetadataInt(scene.Metadata, "CoordAxis", out var coordAxis))
+            return Matrix3D.Identity;
+
+        if (upAxis is < 0 or > 2
+            || frontAxis is < 0 or > 2
+            || coordAxis is < 0 or > 2
+            || upAxis == frontAxis
+            || upAxis == coordAxis
+            || frontAxis == coordAxis)
+            return Matrix3D.Identity;
+
+        var upSign = GetMetadataInt(scene.Metadata, "UpAxisSign", 1);
+        var frontSign = GetMetadataInt(scene.Metadata, "FrontAxisSign", 1);
+        var coordSign = GetMetadataInt(scene.Metadata, "CoordAxisSign", 1);
+
+        var values = new double[3, 4];
+        values[coordAxis, 0] = coordSign < 0 ? -1d : 1d;
+        values[upAxis, 1] = upSign < 0 ? -1d : 1d;
+        values[frontAxis, 2] = frontSign < 0 ? -1d : 1d;
+
+        return new Matrix3D(
+            values[0, 0], values[0, 1], values[0, 2], 0,
+            values[1, 0], values[1, 1], values[1, 2], 0,
+            values[2, 0], values[2, 1], values[2, 2], 0,
+            0, 0, 0, 1);
+    }
+
+    private static int GetMetadataInt(Metadata metadata, string key, int fallback)
+    {
+        return TryGetMetadataInt(metadata, key, out var value) ? value : fallback;
+    }
+
+    private static bool TryGetMetadataInt(Metadata metadata, string key, out int value)
+    {
+        value = 0;
+        if (metadata == null || !metadata.ContainsKey(key))
+            return false;
+
+        try
+        {
+            value = Convert.ToInt32(metadata[key].Data, System.Globalization.CultureInfo.InvariantCulture);
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
     }
 
     private static Model3DGroup LoadPointCloud(string path, CancellationToken cancellationToken)

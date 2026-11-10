@@ -111,7 +111,7 @@ public partial class HelixPanel : UserControl
         if (_radius <= 0d)
             _radius = 1d;
 
-        _distance = _radius * 2.8d;
+        _distance = _radius * 3.5d;
         _yaw = 0d;
         _pitch = 0d;
 

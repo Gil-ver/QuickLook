@@ -8,32 +8,52 @@
              d:DesignHeight="450"
              d:DesignWidth="800"
              mc:Ignorable="d">
-    <Grid Background="#1E1E1E">
+    <Grid>
+        <Grid.Background>
+            <RadialGradientBrush Center="0.5,0.35"
+                                 GradientOrigin="0.5,0.3"
+                                 RadiusX="0.75"
+                                 RadiusY="0.8">
+                <GradientStop Offset="0" Color="#FAFBFC" />
+                <GradientStop Offset="0.55" Color="#E8ECF1" />
+                <GradientStop Offset="1" Color="#CFD7E1" />
+            </RadialGradientBrush>
+        </Grid.Background>
+
         <Image x:Name="thumbnailImage"
                Margin="24"
                Stretch="Uniform"
                Visibility="Collapsed" />
 
-        <StackPanel x:Name="loadingPanel"
-                    HorizontalAlignment="Center"
-                    VerticalAlignment="Center">
-            <ProgressBar Width="180"
-                         Height="6"
-                         IsIndeterminate="True" />
-            <TextBlock x:Name="loadingText"
-                       Margin="0,14,0,0"
-                       HorizontalAlignment="Center"
-                       Foreground="#DDDDDD"
-                       FontSize="13"
-                       TextWrapping="Wrap"
-                       TextAlignment="Center" />
-        </StackPanel>
+        <Border x:Name="loadingPanel"
+                Padding="24,20"
+                HorizontalAlignment="Center"
+                VerticalAlignment="Center"
+                Background="#E6FFFFFF"
+                BorderBrush="#66FFFFFF"
+                BorderThickness="1"
+                CornerRadius="6">
+            <StackPanel>
+                <ProgressBar Width="180"
+                             Height="6"
+                             Background="#33000000"
+                             Foreground="#2F6FEB"
+                             IsIndeterminate="True" />
+                <TextBlock x:Name="loadingText"
+                           Margin="0,14,0,0"
+                           HorizontalAlignment="Center"
+                           Foreground="#3A4350"
+                           FontSize="13"
+                           TextWrapping="Wrap"
+                           TextAlignment="Center" />
+            </StackPanel>
+        </Border>
 
         <TextBlock x:Name="errorInfo"
                    Margin="24"
                    HorizontalAlignment="Center"
                    VerticalAlignment="Center"
-                   Foreground="#FFB0B0"
+                   Foreground="#8B2E2E"
                    FontSize="13"
                    TextWrapping="Wrap"
                    TextAlignment="Center"
