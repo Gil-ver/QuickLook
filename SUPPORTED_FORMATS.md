@@ -306,6 +306,8 @@ Update not completed yet...
 - `.msg` (Outlook message)
 
 ### Thumbnail/Design files
+- `.blend` (Blender embedded preview thumbnail; no scene rendering)
+- `.cdr` (CorelDRAW embedded thumbnail preview)
 - `.fig` (Figma project file)
 - `.kra` (Krita project file)
 - `.pdn` (Paint.NET project file)

@@ -8,27 +8,52 @@
              d:DesignHeight="450"
              d:DesignWidth="800"
              mc:Ignorable="d">
-    <Grid>
+    <Grid Background="#1E1E1E">
+        <Image x:Name="thumbnailImage"
+               Margin="24"
+               Stretch="Uniform"
+               Visibility="Collapsed" />
+
+        <StackPanel x:Name="loadingPanel"
+                    HorizontalAlignment="Center"
+                    VerticalAlignment="Center">
+            <ProgressBar Width="180"
+                         Height="6"
+                         IsIndeterminate="True" />
+            <TextBlock x:Name="loadingText"
+                       Margin="0,14,0,0"
+                       HorizontalAlignment="Center"
+                       Foreground="#DDDDDD"
+                       FontSize="13"
+                       TextWrapping="Wrap"
+                       TextAlignment="Center" />
+        </StackPanel>
+
         <TextBlock x:Name="errorInfo"
-                   HorizontalAlignment="Left"
+                   Margin="24"
+                   HorizontalAlignment="Center"
                    VerticalAlignment="Center"
-                   FontSize="12"
+                   Foreground="#FFB0B0"
+                   FontSize="13"
                    TextWrapping="Wrap"
+                   TextAlignment="Center"
                    Visibility="Collapsed" />
+
         <helix:HelixViewport3D x:Name="viewer"
-                               CameraRotationMode="Turnball"
+                               CameraRotationMode="Turntable"
                                CoordinateSystemHorizontalPosition="Left"
                                CoordinateSystemLabelForeground="Black"
                                CoordinateSystemVerticalPosition="Bottom"
                                IsViewCubeEdgeClicksEnabled="False"
                                RotateAroundMouseDownPoint="False"
                                ShowCameraInfo="False"
-                               ShowCameraTarget="True"
+                               ShowCameraTarget="False"
                                ShowCoordinateSystem="False"
                                ShowFrameRate="False"
                                ShowViewCube="False"
-                               ZoomAroundMouseDownPoint="True"
-                               ZoomExtentsWhenLoaded="true">
+                               Visibility="Collapsed"
+                               ZoomAroundMouseDownPoint="False"
+                               ZoomExtentsWhenLoaded="True">
             <ModelVisual3D x:Name="modelVisual" />
             <helix:DefaultLights />
             <helix:HelixViewport3D.Camera>

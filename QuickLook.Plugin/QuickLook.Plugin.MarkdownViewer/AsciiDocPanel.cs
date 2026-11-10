@@ -1,4 +1,4 @@
-// Copyright © 2017-2026 QL-Win Contributors
+﻿// Copyright © 2017-2026 QL-Win Contributors
 //
 // This file is part of QuickLook program.
 //
@@ -22,6 +22,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Threading.Tasks;
 
 namespace QuickLook.Plugin.MarkdownViewer;
 
@@ -48,12 +49,24 @@ public class AsciiDocPanel : WebpagePanel
 
     public void PreviewAsciiDoc(string path)
     {
-        FallbackPath = Path.GetDirectoryName(path);
-        _adocBytes = File.ReadAllBytes(path);
-        _adocName = Path.GetFileName(path);
-        _homePage = Encoding.UTF8.GetBytes(MarkdownPanel.ReadString("/adoc2html.html"));
+        _ = PreviewAsciiDocAsync(path);
+    }
 
-        NavigateToUri(new Uri("file://quicklook/"));
+    private async Task PreviewAsciiDocAsync(string path)
+    {
+        try
+        {
+            FallbackPath = Path.GetDirectoryName(path);
+            _adocBytes = await Task.Run(() => File.ReadAllBytes(path));
+            _adocName = Path.GetFileName(path);
+            _homePage = Encoding.UTF8.GetBytes(MarkdownPanel.ReadString("/adoc2html.html"));
+
+            NavigateToUri(new Uri("file://quicklook/"));
+        }
+        catch (Exception e)
+        {
+            Debug.WriteLine(e);
+        }
     }
 
     protected override void WebView_NavigationCompleted(object sender, CoreWebView2NavigationCompletedEventArgs e)

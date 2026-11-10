@@ -26,6 +26,7 @@ using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Text;
+using System.Threading.Tasks;
 using UtfUnknown;
 
 namespace QuickLook.Plugin.MarkdownViewer;
@@ -64,13 +65,24 @@ public class MarkdownPanel : WebpagePanel
 
     public void PreviewMarkdown(string path)
     {
-        FallbackPath = Path.GetDirectoryName(path);
+        _ = PreviewMarkdownAsync(path);
+    }
 
-        var html = GenerateMarkdownHtml(path);
-        byte[] bytes = Encoding.UTF8.GetBytes(html);
-        _homePage = bytes;
+    private async Task PreviewMarkdownAsync(string path)
+    {
+        try
+        {
+            FallbackPath = Path.GetDirectoryName(path);
 
-        NavigateToUri(new Uri("file://quicklook/"));
+            var html = await Task.Run(() => GenerateMarkdownHtml(path));
+            _homePage = Encoding.UTF8.GetBytes(html);
+
+            NavigateToUri(new Uri("file://quicklook/"));
+        }
+        catch (Exception e)
+        {
+            Debug.WriteLine(e);
+        }
     }
 
     protected string GenerateMarkdownHtml(string path)

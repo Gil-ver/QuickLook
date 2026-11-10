@@ -20,6 +20,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using System.Runtime.InteropServices;
 using System.Windows;
 
@@ -49,6 +50,7 @@ public sealed class Plugin : IViewer
     ]);
 
     private HelixPanel _hp;
+    private CancellationTokenSource _loadCts;
 
     public int Priority => -5;
 
@@ -74,16 +76,26 @@ public sealed class Plugin : IViewer
 
     public void View(string path, ContextObject context)
     {
-        _hp = new HelixPanel(path);
+        _hp = new HelixPanel();
         context.ViewerContent = _hp;
         context.Title = Path.GetFileName(path);
         context.IsBusy = false;
+
+        _loadCts?.Cancel();
+        _loadCts?.Dispose();
+        _loadCts = new CancellationTokenSource();
+        _ = _hp.LoadAsync(path, _loadCts.Token);
     }
 
     public void Cleanup()
     {
         GC.SuppressFinalize(this);
 
+        _loadCts?.Cancel();
+        _loadCts?.Dispose();
+        _loadCts = null;
+
+        _hp?.Dispose();
         _hp = null;
     }
 }
