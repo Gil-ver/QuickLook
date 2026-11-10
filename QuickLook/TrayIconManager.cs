@@ -41,17 +41,20 @@ internal partial class TrayIconManager : IDisposable
 
     private TrayIconManager()
     {
+        var displayVersion = typeof(TrayIconManager).Assembly.GetName().Version?.ToString(3)
+                             ?? Application.ProductVersion;
+
         _icon = new TrayIconHost
         {
             ToolTipText = string.Format(TranslationHelper.Get("Icon_ToolTip"),
-                Application.ProductVersion),
+                displayVersion),
             Icon = GetTrayIconByDPI(),
             ThemeMode = TrayThemeMode.System,
             Menu =
             [
                 new TrayMenuItem()
                 {
-                    Header = $"v{Application.ProductVersion}{(App.IsUWP ? " (UWP)" : string.Empty)}",
+                    Header = $"v{displayVersion}{(App.IsUWP ? " (UWP)" : string.Empty)}",
                     IsEnabled = false,
                 },
                 new TraySeparator(),

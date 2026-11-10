@@ -53,37 +53,27 @@ internal static class HelixModelLoader
         var scene = context.ImportFileFromStream(
             stream, PostProcessSteps.Triangulate, Path.GetExtension(path));
 
-        var group = new Model3DGroup();
+        var geometries = new MeshGeometry3D[scene.MeshCount];
 
-        foreach (var mesh in scene.Meshes)
+        for (var i = 0; i < scene.MeshCount; i++)
         {
             cancellationToken.ThrowIfCancellationRequested();
+            geometries[i] = CreateGeometry(scene.Meshes[i]);
+        }
 
-            if (mesh.VertexCount == 0)
-                continue;
+        var group = new Model3DGroup();
 
-            var geometry = new MeshGeometry3D
+        if (scene.RootNode != null)
+        {
+            AddNode(scene.RootNode, Matrix4x4.Identity, geometries, group, cancellationToken);
+        }
+        else
+        {
+            for (var i = 0; i < geometries.Length; i++)
             {
-                Positions = [.. mesh.Vertices.Select(v => new Point3D(v.X, v.Y, v.Z))],
-                TriangleIndices = [.. mesh.GetIndices()],
-            };
-
-            if (mesh.Normals.Count == mesh.VertexCount)
-            {
-                geometry.Normals = [.. mesh.Normals.Select(n =>
-                    new System.Windows.Media.Media3D.Vector3D(n.X, n.Y, n.Z))];
+                cancellationToken.ThrowIfCancellationRequested();
+                AddMesh(geometries[i], Transform3D.Identity, group);
             }
-
-            geometry.Freeze();
-
-            var model = new GeometryModel3D
-            {
-                Geometry = geometry,
-                Material = ModelMaterial,
-                BackMaterial = ModelMaterial,
-            };
-            model.Freeze();
-            group.Children.Add(model);
         }
 
         cancellationToken.ThrowIfCancellationRequested();
@@ -93,6 +83,84 @@ internal static class HelixModelLoader
 
         group.Freeze();
         return group;
+    }
+
+    private static MeshGeometry3D CreateGeometry(Mesh mesh)
+    {
+        if (mesh.VertexCount == 0)
+            return null;
+
+        var geometry = new MeshGeometry3D
+        {
+            Positions = [.. mesh.Vertices.Select(v => new Point3D(v.X, v.Y, v.Z))],
+            TriangleIndices = [.. mesh.GetIndices()],
+        };
+
+        if (mesh.Normals.Count == mesh.VertexCount)
+        {
+            geometry.Normals = [.. mesh.Normals.Select(n =>
+                new System.Windows.Media.Media3D.Vector3D(n.X, n.Y, n.Z))];
+        }
+
+        geometry.Freeze();
+        return geometry;
+    }
+
+    private static void AddNode(
+        Node node,
+        Matrix4x4 parentTransform,
+        MeshGeometry3D[] geometries,
+        Model3DGroup group,
+        CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var worldTransform = parentTransform * node.Transform;
+        var matrixTransform = new MatrixTransform3D(ToMatrix3D(worldTransform));
+        matrixTransform.Freeze();
+
+        foreach (var meshIndex in node.MeshIndices)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+
+            if (meshIndex < 0 || meshIndex >= geometries.Length)
+                continue;
+
+            AddMesh(geometries[meshIndex], matrixTransform, group);
+        }
+
+        foreach (var child in node.Children)
+        {
+            AddNode(child, worldTransform, geometries, group, cancellationToken);
+        }
+    }
+
+    private static void AddMesh(
+        MeshGeometry3D geometry,
+        Transform3D transform,
+        Model3DGroup group)
+    {
+        if (geometry == null)
+            return;
+
+        var model = new GeometryModel3D
+        {
+            Geometry = geometry,
+            Material = ModelMaterial,
+            BackMaterial = ModelMaterial,
+            Transform = transform,
+        };
+        model.Freeze();
+        group.Children.Add(model);
+    }
+
+    private static Matrix3D ToMatrix3D(Matrix4x4 matrix)
+    {
+        return new Matrix3D(
+            matrix.A1, matrix.B1, matrix.C1, matrix.D1,
+            matrix.A2, matrix.B2, matrix.C2, matrix.D2,
+            matrix.A3, matrix.B3, matrix.C3, matrix.D3,
+            matrix.A4, matrix.B4, matrix.C4, matrix.D4);
     }
 
     private static Model3DGroup LoadPointCloud(string path, CancellationToken cancellationToken)
