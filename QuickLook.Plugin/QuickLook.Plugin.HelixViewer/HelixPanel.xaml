@@ -40,11 +40,14 @@
                    Visibility="Collapsed" />
 
         <helix:HelixViewport3D x:Name="viewer"
-                               CameraRotationMode="Turntable"
                                CoordinateSystemHorizontalPosition="Left"
                                CoordinateSystemLabelForeground="Black"
                                CoordinateSystemVerticalPosition="Bottom"
+                               IsMoveEnabled="False"
+                               IsPanEnabled="False"
+                               IsRotationEnabled="False"
                                IsViewCubeEdgeClicksEnabled="False"
+                               IsZoomEnabled="False"
                                RotateAroundMouseDownPoint="False"
                                ShowCameraInfo="False"
                                ShowCameraTarget="False"
@@ -53,7 +56,7 @@
                                ShowViewCube="False"
                                Visibility="Collapsed"
                                ZoomAroundMouseDownPoint="False"
-                               ZoomExtentsWhenLoaded="True">
+                               ZoomExtentsWhenLoaded="False">
             <ModelVisual3D x:Name="modelVisual" />
             <helix:DefaultLights />
             <helix:HelixViewport3D.Camera>
@@ -71,9 +74,6 @@
                     <GradientStop Offset="1" Color="Transparent" />
                 </LinearGradientBrush>
             </helix:HelixViewport3D.Background>
-            <helix:HelixViewport3D.RotateGesture>
-                <MouseGesture MouseAction="LeftClick" />
-            </helix:HelixViewport3D.RotateGesture>
         </helix:HelixViewport3D>
     </Grid>
 </UserControl>
