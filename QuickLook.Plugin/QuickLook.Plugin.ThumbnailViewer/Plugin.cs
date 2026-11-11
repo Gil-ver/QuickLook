@@ -31,7 +31,7 @@ public sealed class Plugin : IViewer
 {
     private static readonly HashSet<string> WellKnownExtensions = new(
     [
-        ".blend", // Blender embedded preview
+        ".blend", ".blend1", // Blender embedded preview
         ".cdr", // CorelDraw embedded preview
         ".fig", // Figma
         ".kra", // Krita
@@ -55,7 +55,8 @@ public sealed class Plugin : IViewer
         if (Directory.Exists(path))
             return false;
 
-        if (path.EndsWith(".blend", StringComparison.OrdinalIgnoreCase))
+        if (path.EndsWith(".blend", StringComparison.OrdinalIgnoreCase)
+            || path.EndsWith(".blend1", StringComparison.OrdinalIgnoreCase))
             return Providors.BlendProvider.HasPreview(path);
 
         if (path.EndsWith(".cdr", StringComparison.OrdinalIgnoreCase))

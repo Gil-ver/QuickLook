@@ -45,13 +45,14 @@ internal static class HelixModelLoader
     {
         AssimpNative.Load();
 
-        if (Path.GetExtension(path).Equals(".pcd", StringComparison.OrdinalIgnoreCase))
+        var extension = Path.GetExtension(path);
+        if (extension.Equals(".pcd", StringComparison.OrdinalIgnoreCase))
             return LoadPointCloud(path, cancellationToken);
 
         using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
         using var context = new AssimpContext();
         var scene = context.ImportFileFromStream(
-            stream, PostProcessSteps.Triangulate, Path.GetExtension(path));
+            stream, PostProcessSteps.Triangulate, GetImportExtension(extension));
 
         var geometries = new MeshGeometry3D[scene.MeshCount];
 
@@ -87,6 +88,11 @@ internal static class HelixModelLoader
 
         group.Freeze();
         return group;
+    }
+
+    private static string GetImportExtension(string extension)
+    {
+        return extension.Equals(".fbxbak", StringComparison.OrdinalIgnoreCase) ? ".fbx" : extension;
     }
 
     private static MeshGeometry3D CreateGeometry(Mesh mesh)

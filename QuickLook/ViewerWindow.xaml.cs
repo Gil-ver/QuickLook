@@ -24,6 +24,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Windows;
 using System.Windows.Input;
+using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Shell;
@@ -45,6 +46,9 @@ public partial class ViewerWindow : Window
     private string _path = string.Empty;
     private FileSystemWatcher _autoReloadWatcher;
     private readonly bool _autoReload;
+
+    private const int WM_MOUSEACTIVATE = 0x0021;
+    private const int MA_NOACTIVATE = 3;
 
     internal ViewerWindow()
     {
@@ -186,8 +190,40 @@ public partial class ViewerWindow : Window
         base.OnSourceInitialized(e);
 
         WindowHelper.RemoveWindowControls(this);
+        ApplyNoActivateSetting();
+
+        if (HwndSource.FromHwnd(new WindowInteropHelper(this).Handle) is HwndSource source)
+            source.AddHook(WndProc);
 
         ApplyWindowBackgroundEffects();
+    }
+
+    internal static void ApplyNoActivateSettingToAll()
+    {
+        if (Application.Current == null)
+            return;
+
+        foreach (Window window in Application.Current.Windows)
+        {
+            if (window is ViewerWindow viewer)
+                viewer.ApplyNoActivateSetting();
+        }
+    }
+
+    private void ApplyNoActivateSetting()
+    {
+        WindowHelper.SetNoactivate(this, SettingHelper.Get("DisableWindowActivation", false));
+    }
+
+    private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+    {
+        if (msg == WM_MOUSEACTIVATE && SettingHelper.Get("DisableWindowActivation", false))
+        {
+            handled = true;
+            return new IntPtr(MA_NOACTIVATE);
+        }
+
+        return IntPtr.Zero;
     }
 
     protected override void OnContentRendered(EventArgs e)

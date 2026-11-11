@@ -88,6 +88,13 @@ Example:
 - Example:
   - `<CloseOnLostFocus>True</CloseOnLostFocus>`
 
+### `<DisableWindowActivation>`
+- Default: `False`
+- Type: `Boolean`
+- Description: Do not let the preview window take keyboard focus when clicking or scrolling in it. The Explorer selection keeps focus, so arrow keys continue to switch files. Mouse interaction (image zoom, 3D rotate/zoom) remains available. While enabled, keyboard shortcuts inside preview plugins may not work.
+- Example:
+  - `<DisableWindowActivation>True</DisableWindowActivation>`
+
 ### `<ShowReload>`
 - Default: `False`
 - Type: `Boolean`

@@ -27,7 +27,7 @@ internal static class Handler
     {
         (Path.GetExtension(path).ToLower() switch
         {
-            ".blend" => new BlendProvider(),
+            ".blend" or ".blend1" => new BlendProvider(),
             ".cdr" => new CdrProvider(),
             ".fig" => new FigProvidor(),
             ".kra" => new KraProvidor(),
@@ -44,7 +44,7 @@ internal static class Handler
     {
         return (Path.GetExtension(path).ToLower() switch
         {
-            ".blend" => new BlendProvider(),
+            ".blend" or ".blend1" => new BlendProvider(),
             ".cdr" => new CdrProvider(),
             ".fig" => new FigProvidor(),
             ".kra" => new KraProvidor(),

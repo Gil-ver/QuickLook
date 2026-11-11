@@ -37,7 +37,7 @@ public sealed class Plugin : IViewer
         ".stl", ".obj", ".3ds", ".lwo", ".ply",
 
         // Extended supported by Assimp
-        ".fbx", ".3mf", ".glb", ".gltf", ".dae",
+        ".fbx", ".fbxbak", ".3mf", ".glb", ".gltf", ".dae",
 #if S_DXF
         ".dxf",
 #endif

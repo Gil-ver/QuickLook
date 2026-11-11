@@ -212,6 +212,7 @@ Update not completed yet...
 - `.obj` (Wavefront OBJ)
 - `.stl` (Stereolithography)
 - `.fbx` (Autodesk FBX, static geometry preview)
+- `.fbxbak` (FBX backup, same preview as `.fbx`)
 - `.glb`, `.gltf` (glTF 2.0)
 - `.ply` (Polygon File Format)
 - `.3ds` (3D Studio)
@@ -220,7 +221,7 @@ Update not completed yet...
 - `.dae` (COLLADA)
 - `.pcd` (Point Cloud Data)
 
-3D models can be rotated, panned, and zoomed. Interactive 3D previews use HelixViewer and require a 64-bit (x64) process. `.blend` files are not supported.
+3D models can be rotated, panned, and zoomed. Interactive 3D previews use HelixViewer and require a 64-bit (x64) process. `.blend` / `.blend1` use embedded thumbnails instead of scene rendering.
 
 ### PDF files
 - `.pdf` (Portable Document Format)
@@ -306,7 +307,7 @@ Update not completed yet...
 - `.msg` (Outlook message)
 
 ### Thumbnail/Design files
-- `.blend` (Blender embedded preview thumbnail; no scene rendering)
+- `.blend`, `.blend1` (Blender embedded preview thumbnail; no scene rendering)
 - `.cdr` (CorelDRAW embedded thumbnail preview)
 - `.fig` (Figma project file)
 - `.kra` (Krita project file)

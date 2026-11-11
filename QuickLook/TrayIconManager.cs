@@ -1,4 +1,4 @@
-// Copyright © 2017-2026 QL-Win Contributors
+﻿// Copyright © 2017-2026 QL-Win Contributors
 //
 // This file is part of QuickLook program.
 //
@@ -38,6 +38,7 @@ internal partial class TrayIconManager : IDisposable
 
     private readonly TrayMenuItem _itemAutorun = null!;
     private readonly TrayMenuItem _itemCloseOnLostFocus = null!;
+    private readonly TrayMenuItem _itemDisableWindowActivation = null!;
 
     private TrayIconManager()
     {
@@ -98,6 +99,16 @@ internal partial class TrayIconManager : IDisposable
                         SettingHelper.Set("CloseOnLostFocus", !current);
                     }),
                 },
+                _itemDisableWindowActivation = new TrayMenuItem()
+                {
+                    Header = TranslationHelper.Get("Icon_DisableWindowActivation"),
+                    Command = new RelayCommand(() =>
+                    {
+                        var current = SettingHelper.Get("DisableWindowActivation", false);
+                        SettingHelper.Set("DisableWindowActivation", !current);
+                        ViewerWindow.ApplyNoActivateSettingToAll();
+                    }),
+                },
                 new TrayMenuItem()
                 {
                     Header = TranslationHelper.Get("Icon_Restart"),
@@ -116,6 +127,7 @@ internal partial class TrayIconManager : IDisposable
         {
             _itemAutorun.IsChecked = AutoStartupHelper.IsAutorun();
             _itemCloseOnLostFocus.IsChecked = SettingHelper.Get("CloseOnLostFocus", false);
+            _itemDisableWindowActivation.IsChecked = SettingHelper.Get("DisableWindowActivation", false);
         };
     }
 

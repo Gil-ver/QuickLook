@@ -130,12 +130,18 @@ public static class WindowHelper
         return procId == Process.GetCurrentProcess().Id;
     }
 
-    public static void SetNoactivate(this Window window)
+    public static void SetNoactivate(this Window window, bool enabled = true)
     {
         var hwnd = new WindowInteropHelper(window).Handle;
-        _ = User32.SetWindowLong(hwnd, User32.GWL_EXSTYLE,
-            User32.GetWindowLong(hwnd, User32.GWL_EXSTYLE) |
-            User32.WS_EX_NOACTIVATE);
+        if (hwnd == IntPtr.Zero)
+            return;
+
+        var extendedStyle = User32.GetWindowLong(hwnd, User32.GWL_EXSTYLE);
+        extendedStyle = enabled
+            ? extendedStyle | User32.WS_EX_NOACTIVATE
+            : extendedStyle & ~User32.WS_EX_NOACTIVATE;
+
+        _ = User32.SetWindowLong(hwnd, User32.GWL_EXSTYLE, extendedStyle);
     }
 
     public static void RemoveWindowControls(this Window window)
