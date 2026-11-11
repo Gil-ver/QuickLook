@@ -113,11 +113,17 @@ public partial class HelixPanel : UserControl
 
         _distance = _radius * 3.5d;
         _yaw = 0d;
-        _pitch = 0d;
+        _pitch = IsFlatModel(bounds) ? 0.9d : 0d;
 
         camera.NearPlaneDistance = Math.Max(0.001d, _radius / 1000d);
         camera.FarPlaneDistance = Math.Max(100d, _radius * 100d);
         UpdateCamera();
+    }
+
+    private static bool IsFlatModel(Rect3D bounds)
+    {
+        var horizontal = Math.Max(bounds.SizeX, bounds.SizeZ);
+        return horizontal > 0d && bounds.SizeY < horizontal * 0.15d;
     }
 
     private void UpdateCamera()

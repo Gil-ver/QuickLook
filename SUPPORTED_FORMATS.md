@@ -223,6 +223,8 @@ Update not completed yet...
 
 3D models can be rotated, panned, and zoomed. Interactive 3D previews use HelixViewer and require a 64-bit (x64) process. `.blend` / `.blend1` use embedded thumbnails instead of scene rendering.
 
+Basic diffuse colors and diffuse textures from the model are displayed. Complex PBR materials, skeleton animation, and light maps are not rendered.
+
 ### PDF files
 - `.pdf` (Portable Document Format)
 

@@ -32,15 +32,6 @@ namespace QuickLook.Plugin.HelixViewer;
 /// </summary>
 internal static class HelixModelLoader
 {
-    private static readonly System.Windows.Media.Media3D.Material ModelMaterial = CreateMaterial();
-
-    private static System.Windows.Media.Media3D.Material CreateMaterial(Color? color = null)
-    {
-        var material = new DiffuseMaterial(new SolidColorBrush(color ?? Color.FromRgb(0xA0, 0xA0, 0xA0)));
-        material.Freeze();
-        return material;
-    }
-
     public static Model3DGroup Load(string path, CancellationToken cancellationToken)
     {
         AssimpNative.Load();
@@ -49,10 +40,8 @@ internal static class HelixModelLoader
         if (extension.Equals(".pcd", StringComparison.OrdinalIgnoreCase))
             return LoadPointCloud(path, cancellationToken);
 
-        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
         using var context = new AssimpContext();
-        var scene = context.ImportFileFromStream(
-            stream, PostProcessSteps.Triangulate, GetImportExtension(extension));
+        var scene = ImportScene(context, path, extension);
 
         var geometries = new MeshGeometry3D[scene.MeshCount];
 
@@ -62,12 +51,15 @@ internal static class HelixModelLoader
             geometries[i] = CreateGeometry(scene.Meshes[i]);
         }
 
+        var materials = HelixMaterialLoader.CreateMaterials(scene, path, cancellationToken);
+        var materialIndices = scene.Meshes.Select(mesh => mesh.MaterialIndex).ToArray();
+
         var group = new Model3DGroup();
         var axisTransform = GetAxisTransform(scene);
 
         if (scene.RootNode != null)
         {
-            AddNode(scene.RootNode, Matrix4x4.Identity, axisTransform, geometries, group, cancellationToken);
+            AddNode(scene.RootNode, Matrix4x4.Identity, axisTransform, geometries, materialIndices, materials, group, cancellationToken);
         }
         else
         {
@@ -77,7 +69,7 @@ internal static class HelixModelLoader
             for (var i = 0; i < geometries.Length; i++)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                AddMesh(geometries[i], axisMatrixTransform, group);
+                AddMesh(geometries[i], axisMatrixTransform, HelixMaterialLoader.GetMaterial(materials, materialIndices[i]), group);
             }
         }
 
@@ -93,6 +85,28 @@ internal static class HelixModelLoader
     private static string GetImportExtension(string extension)
     {
         return extension.Equals(".fbxbak", StringComparison.OrdinalIgnoreCase) ? ".fbx" : extension;
+    }
+
+    private static Scene ImportScene(AssimpContext context, string path, string extension)
+    {
+        // Native import resolves external MTL/texture paths. Use the stream path
+        // for non-ASCII paths and unknown backup extensions.
+        if (!extension.Equals(".fbxbak", StringComparison.OrdinalIgnoreCase)
+            && path.All(ch => ch < 128))
+        {
+            try
+            {
+                return context.ImportFile(path, PostProcessSteps.Triangulate);
+            }
+            catch
+            {
+                // Fall back to the stream importer below.
+            }
+        }
+
+        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        return context.ImportFileFromStream(
+            stream, PostProcessSteps.Triangulate, GetImportExtension(extension));
     }
 
     private static MeshGeometry3D CreateGeometry(Mesh mesh)
@@ -112,6 +126,14 @@ internal static class HelixModelLoader
                 new System.Windows.Media.Media3D.Vector3D(n.X, n.Y, n.Z))];
         }
 
+        if (mesh.TextureCoordinateChannelCount > 0
+            && mesh.TextureCoordinateChannels[0] is { } textureCoordinates
+            && textureCoordinates.Count == mesh.VertexCount)
+        {
+            geometry.TextureCoordinates = [.. textureCoordinates.Select(uv =>
+                new System.Windows.Point(uv.X, 1d - uv.Y))];
+        }
+
         geometry.Freeze();
         return geometry;
     }
@@ -121,6 +143,8 @@ internal static class HelixModelLoader
         Matrix4x4 parentTransform,
         Matrix3D axisTransform,
         MeshGeometry3D[] geometries,
+        int[] materialIndices,
+        System.Windows.Media.Media3D.Material[] materials,
         Model3DGroup group,
         CancellationToken cancellationToken)
     {
@@ -138,18 +162,23 @@ internal static class HelixModelLoader
             if (meshIndex < 0 || meshIndex >= geometries.Length)
                 continue;
 
-            AddMesh(geometries[meshIndex], matrixTransform, group);
+            AddMesh(
+                geometries[meshIndex],
+                matrixTransform,
+                HelixMaterialLoader.GetMaterial(materials, materialIndices[meshIndex]),
+                group);
         }
 
         foreach (var child in node.Children)
         {
-            AddNode(child, worldTransform, axisTransform, geometries, group, cancellationToken);
+            AddNode(child, worldTransform, axisTransform, geometries, materialIndices, materials, group, cancellationToken);
         }
     }
 
     private static void AddMesh(
         MeshGeometry3D geometry,
         Transform3D transform,
+        System.Windows.Media.Media3D.Material material,
         Model3DGroup group)
     {
         if (geometry == null)
@@ -158,8 +187,8 @@ internal static class HelixModelLoader
         var model = new GeometryModel3D
         {
             Geometry = geometry,
-            Material = ModelMaterial,
-            BackMaterial = ModelMaterial,
+            Material = material,
+            BackMaterial = material,
             Transform = transform,
         };
         model.Freeze();
@@ -286,8 +315,8 @@ internal static class HelixModelLoader
         var model = new GeometryModel3D
         {
             Geometry = geometry,
-            Material = CreateMaterial(Color.FromRgb(0x60, 0x80, 0xFF)),
-            BackMaterial = CreateMaterial(Color.FromRgb(0x60, 0x80, 0xFF)),
+            Material = HelixMaterialLoader.CreateSolidMaterial(Color.FromRgb(0x60, 0x80, 0xFF)),
+            BackMaterial = HelixMaterialLoader.CreateSolidMaterial(Color.FromRgb(0x60, 0x80, 0xFF)),
         };
         model.Freeze();
 

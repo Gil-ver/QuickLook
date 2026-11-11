@@ -8,18 +8,7 @@
              d:DesignHeight="450"
              d:DesignWidth="800"
              mc:Ignorable="d">
-    <Grid>
-        <Grid.Background>
-            <RadialGradientBrush Center="0.5,0.35"
-                                 GradientOrigin="0.5,0.3"
-                                 RadiusX="0.75"
-                                 RadiusY="0.8">
-                <GradientStop Offset="0" Color="#FAFBFC" />
-                <GradientStop Offset="0.55" Color="#E8ECF1" />
-                <GradientStop Offset="1" Color="#CFD7E1" />
-            </RadialGradientBrush>
-        </Grid.Background>
-
+    <Grid Background="Transparent">
         <Image x:Name="thumbnailImage"
                Margin="24"
                Stretch="Uniform"
